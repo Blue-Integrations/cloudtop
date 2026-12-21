@@ -1,0 +1,11 @@
+*
+!.dockerignore
+!Dockerfile
+!package.json
+!package-lock.json
+!server.js
+!metrics.js
+!public/
+!public/**
+!deploy/
+!deploy/healthcheck.js

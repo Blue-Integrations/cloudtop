@@ -38,6 +38,30 @@ The empty registry disables agent reports. For a protected dashboard with agents
 
 ## Dashboard installation and configuration
 
+### Container deployment
+
+Build locally with `docker build -t cloudtop:local .`. The Debian 13 compatible Node 24 image includes Net-SNMP (`snmpget`, `snmpwalk`) and `tini`; the application runs as UID/GID 10001. Distroless was evaluated but is not used because supported SNMP functionality requires the distribution Net-SNMP utilities; assembling their runtime dependencies separately would add maintenance risk for this small service.
+
+For a local reverse proxy or trusted ingress, copy the examples and protect them:
+
+```sh
+mkdir -p deploy/config
+cp config/env.example deploy/config/env
+printf '[]\n' > deploy/config/agents.json
+chmod 600 deploy/config/env deploy/config/agents.json
+printf 'CLOUDTOP_HEALTH_USER=health\nCLOUDTOP_HEALTH_PASS=%s\n' "$(openssl rand -hex 32)" > .env
+chmod 600 .env
+docker compose up -d --build
+```
+
+Edit `deploy/config/env` to set dashboard `MONITOR_USER` and `MONITOR_PASS`. Compose mounts this file read-only at the server-supported `/etc/cloudtop-monitor/env` path. The registry is mounted read-only at `/run/cloudtop/agents.json`; leave it as `[]` for dashboard-only mode. The image UID/GID is 10001:10001, and the registry must be a regular file with no group or other permissions (for example mode 0600). For remote agents, provision separate identities and SHA-256 token hashes using the existing agent provisioning instructions; each agent token is bound to exactly one report identity.
+
+The default Compose port binds only to `127.0.0.1:3000`; expose it through a local or trusted reverse proxy configured for HTTPS. Do not publish the dashboard directly to the public internet over HTTP. SNMP is optional: add `SNMP_TARGETS=...` to the mounted env file and ensure the container network can reach intended devices. Communities must be read-only and SNMPv2c sends them unencrypted.
+
+Compose enables a read-only root filesystem, drops all capabilities, disables privilege escalation, and provides a small `/tmp` tmpfs. Its health check calls `/api/health` with Basic authentication built in a Node process from Compose environment values; credentials are not placed in command arguments or health-check output. `docker compose logs -f` follows logs; `docker compose pull && docker compose up -d` upgrades after updating the image reference. Keep the prior image tag/digest to roll back with `docker compose up -d` after restoring that reference. Dashboard reports and SNMP history are in memory and reset on restart. Container host metrics describe the container environment, so keep host agents independently installed on monitored hosts.
+
+The image is built from a versioned, digest-pinned Node 24 Debian slim base and installs production dependencies with `npm ci`; Docker build context excludes local configuration, credentials, dependencies, tests and development artifacts. The AMD64 CI smoke test checks SNMP binaries, non-root execution, startup configuration, authentication, agent authorization, filesystem restrictions and shutdown. ARM64 should work through the multi-platform base image, but emulated ARM64 validation and multi-architecture publication are deferred to release engineering.
+
 Install the repository on the dashboard host, select Node 24 with nvm for development or provision a supported system Node runtime for production, then run `npm ci` and `npm start`. The default port is `3000`; `PORT` overrides it. The server listens on `0.0.0.0`.
 
 Configuration is loaded from the first existing file in this order: `<checkout>/config/env`, `<checkout>/config/snmp.env`, `/etc/cloudtop-monitor/env`. Files accept simple `KEY=value` lines and comments beginning with `#`; already-set process environment variables win. Only one file is read. Copy `config/env.example` to one of the supported locations and restrict its permissions because it can contain secrets. Service manager environment values take precedence over file values.
