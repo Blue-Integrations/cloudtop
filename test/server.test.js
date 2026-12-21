@@ -30,6 +30,8 @@ const authorization = 'Basic ' + Buffer.from('test-user:test-pass').toString('ba
 
 before(async () => {
   server = http.createServer(app);
+  // The startup validation test below takes longer than Node's default five second keep-alive timeout.
+  server.keepAliveTimeout = 30000;
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 });

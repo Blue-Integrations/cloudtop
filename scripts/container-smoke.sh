@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-image=cloudtop:ci
+image="${IMAGE:-cloudtop:ci}"
 tmp="$(mktemp -d)"
 tmp="$(realpath "$tmp")"
 [[ -n "$tmp" && -d "$tmp" && "$tmp" == /* ]] || { echo "invalid fixture directory" >&2; exit 1; }
