@@ -15,26 +15,27 @@ If the agent and Python live elsewhere (e.g. on another partition), copy `agent.
 
 ## 2. Configure in rc.conf
 
-Create or edit `/etc/rc.conf.local` (OPNsense may use a different override file; use the one that is not overwritten by the system) and add:
+Create a root-only `/etc/rc.conf.d/cloudtop_agent` (or the OPNsense override that is not overwritten by the system), set its permissions to `600`, and add:
 
 ```sh
 cloudtop_agent_enable="YES"
 cloudtop_agent_server_name="opnsense"
 cloudtop_agent_dashboard_url="https://cloudtop.biapps.dev/api/report"
 cloudtop_agent_interval_sec="60"
+cloudtop_agent_token="<TOKEN_BOUND_TO_opnsense>"
 ```
 
 Optional:
 
 - `cloudtop_agent_dir="/path/to/cloudtop"` – directory containing `agent.py` (default: `/var/www/html/cloudtop`)
 - `cloudtop_agent_python="/usr/local/bin/python3.9"` – Python interpreter (default: `/usr/local/bin/python3`)
-- `cloudtop_agent_user="YOUR_USERNAME"` and `cloudtop_agent_pass="YOUR_PASSWORD"` – if the dashboard uses basic auth
+- `cloudtop_agent_token="<TOKEN>"` – individual Bearer token bound to `cloudtop_agent_server_name`
 
 Or set everything in one go with a custom env string (overrides the vars above):
 
 ```sh
 cloudtop_agent_enable="YES"
-cloudtop_agent_env="SERVER_NAME=opnsense DASHBOARD_URL=https://cloudtop.biapps.dev/api/report INTERVAL_SEC=60"
+cloudtop_agent_env="SERVER_NAME=opnsense DASHBOARD_URL=https://cloudtop.biapps.dev/api/report DASHBOARD_AGENT_TOKEN=<TOKEN> INTERVAL_SEC=60"
 ```
 
 ## 3. Install Python dependency

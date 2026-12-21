@@ -4,7 +4,7 @@
  * Usage:
  *   SERVER_NAME=web-01 DASHBOARD_URL=https://cloudtop.biapps.dev/api/report node agent.js
  *   # Or run once: node agent.js
- *   # With basic auth: DASHBOARD_USER=YOUR_USERNAME DASHBOARD_PASS=YOUR_PASSWORD node agent.js
+ *   # Set DASHBOARD_AGENT_TOKEN to this agent's credential from the dashboard registry.
  * Run via cron every 1–2 min or as a loop (default: report once and exit).
  */
 
@@ -17,8 +17,7 @@ const { normalizeMemory } = require('./metrics');
 const DASHBOARD_URL = process.env.DASHBOARD_URL || 'http://127.0.0.1:3000/api/report';
 const SERVER_NAME = process.env.SERVER_NAME || os.hostname();
 const INTERVAL_SEC = process.env.INTERVAL_SEC ? parseInt(process.env.INTERVAL_SEC, 10) : 0; // 0 = run once
-const DASHBOARD_USER = process.env.DASHBOARD_USER || '';
-const DASHBOARD_PASS = process.env.DASHBOARD_PASS || '';
+const DASHBOARD_AGENT_TOKEN = process.env.DASHBOARD_AGENT_TOKEN || '';
 
 async function getStats() {
   const [
@@ -86,6 +85,10 @@ async function getStats() {
 
 function postReport(body) {
   return new Promise((resolve, reject) => {
+    if (!/^[A-Za-z0-9._~-]{32,256}$/.test(DASHBOARD_AGENT_TOKEN)) {
+      reject(new Error('DASHBOARD_AGENT_TOKEN is missing or malformed'));
+      return;
+    }
     const u = new URL(DASHBOARD_URL);
     const isHttps = u.protocol === 'https:';
     const lib = isHttps ? https : http;
@@ -100,15 +103,12 @@ function postReport(body) {
         'Content-Length': Buffer.byteLength(payload),
       },
     };
-    if (DASHBOARD_USER && DASHBOARD_PASS) {
-      opts.headers.Authorization = 'Basic ' + Buffer.from(DASHBOARD_USER + ':' + DASHBOARD_PASS).toString('base64');
-    }
+    opts.headers.Authorization = 'Bearer ' + DASHBOARD_AGENT_TOKEN;
     const req = lib.request(opts, (res) => {
-      let data = '';
-      res.on('data', (ch) => (data += ch));
+      res.resume();
       res.on('end', () => {
         if (res.statusCode >= 200 && res.statusCode < 300) resolve();
-        else reject(new Error(`HTTP ${res.statusCode}: ${data}`));
+        else reject(new Error(`HTTP ${res.statusCode}`));
       });
     });
     req.on('error', reject);
@@ -128,11 +128,15 @@ async function run() {
   }
 }
 
-(async () => {
-  if (INTERVAL_SEC > 0) {
-    await run();
-    setInterval(run, INTERVAL_SEC * 1000);
-  } else {
-    await run();
-  }
-})();
+if (require.main === module) {
+  (async () => {
+    if (INTERVAL_SEC > 0) {
+      await run();
+      setInterval(run, INTERVAL_SEC * 1000);
+    } else {
+      await run();
+    }
+  })();
+}
+
+module.exports = { postReport };

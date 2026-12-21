@@ -1,6 +1,14 @@
 # HTTP API reference
 
-The Express application protects the dashboard and every API route, including `GET /api/health`, with the same HTTP Basic credential. Startup requires both `MONITOR_USER` and `MONITOR_PASS`, unless `ALLOW_UNAUTHENTICATED=true` is explicitly set. Health checks therefore require authentication too.
+Authentication is split by route. The dashboard and every API route except report submission require HTTP Basic dashboard credentials unless `ALLOW_UNAUTHENTICATED=true` is explicitly set. `POST /api/report` always requires a registered agent Bearer credential, even when dashboard access is explicitly unauthenticated.
+
+| Credential | Dashboard and read/debug APIs | `POST /api/report` |
+| --- | --- | --- |
+| Dashboard Basic credential | Allowed, unless dashboard auth is explicitly disabled | Rejected |
+| Registered agent Bearer token | Rejected | Allowed only for its bound identity |
+| Missing or invalid credential | Rejected unless dashboard auth is explicitly disabled | Rejected |
+
+The dashboard loads `AGENT_CREDENTIALS_FILE` at startup. It must be an owner-only JSON file containing an array such as `[ { "identity": "web-01", "tokenHash": "<64 lowercase SHA-256 hex characters>" } ]`. The file is limited to 256 KiB and 1000 entries; property names must be canonical and unique. Raw tokens are never stored. The credential is a base64url token of at least 32 characters; the server hashes it with SHA-256 and compares fixed-size digests using constant-time comparison. Duplicate identities, duplicate token hashes, duplicate/ambiguous entry fields, invalid hashes, invalid JSON, loose file permissions and unreadable files fail startup. The file owner must be the dashboard service account and its mode must not grant group or other permissions. An empty array is valid and disables agent reporting. Change the registry and restart the dashboard to apply additions, rotations or revocations.
 
 ## Routes
 
@@ -15,7 +23,7 @@ The Express application protects the dashboard and every API route, including `G
 | `GET /api/snmp-walk?name=<TARGET>&oid=<OID>` | Walks the requested OID for a configured target; default OID is the interface table. |
 | `GET /api/snmp-debug` | Returns a text status dump and executes a live SNMP query for every configured target. |
 
-`POST /api/report` accepts `{ name, cpu, memory, disk, load, uptime, network, timestamp }` as sent by the Node and Python agents. Names must be 1–128 characters and match letters, digits, dot, underscore or hyphen (starting with a letter or digit). Required metric objects and numeric values are validated; percentages must be from 0 to 100 and other numeric metrics must be finite and non-negative. Optional timestamps must parse as dates. Disk mount arrays are limited to 256 entries. The JSON request body limit remains 256 KiB. Unknown fields are discarded.
+`POST /api/report` accepts `{ name, cpu, memory, disk, load, uptime, network, timestamp }` as sent by the Node and Python agents. The authenticated token is bound to exactly one identity, and the report name must match it. Names must be 1–128 characters and match letters, digits, dot, underscore or hyphen (starting with a letter or digit). Required metric objects and numeric values are validated; percentages must be from 0 to 100 and other numeric metrics must be finite and non-negative. Optional timestamps must parse as dates. Disk mount arrays are limited to 256 entries. The JSON request body limit remains 256 KiB. Unknown fields are discarded.
 
 The in-memory identity cap is `MAX_REPORT_IDENTITIES` (default 1000, allowed range 1–10000). Existing identities can still update at capacity; new ones receive HTTP 503. Entries expire after `REPORT_EXPIRY_MS` without a report (default 86400000, 24 hours; allowed range 10 minutes–30 days). Invalid or out-of-range values fail startup. Freshness and expiry use server receipt time, not the report timestamp. Hosts become stale after 10 minutes, so stale entries remain visible until expiry. Expiry runs when reports arrive or the server list is requested.
 

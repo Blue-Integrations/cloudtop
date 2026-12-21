@@ -25,10 +25,16 @@ nvm use
 node --version
 npm --version
 npm ci
+mkdir -p config
+cp config/env.example config/env
+chmod 600 config/env
+printf '[]\n' > config/agents.json
+chmod 600 config/agents.json
+# Edit config/env: set MONITOR_USER, MONITOR_PASS, and AGENT_CREDENTIALS_FILE=config/agents.json
 npm start
 ```
 
-Open `http://127.0.0.1:3000`. For an agent to report to this instance, configure `DASHBOARD_URL` to `http://<DASHBOARD_HOST>:3000/api/report` and a `SERVER_NAME`.
+The empty registry disables agent reports. For a protected dashboard with agents, follow the agent provisioning section to replace it with per-agent token hashes before starting. Open `http://127.0.0.1:3000` and authenticate with the configured dashboard Basic credentials.
 
 ## Dashboard installation and configuration
 
@@ -41,15 +47,16 @@ Dashboard variables:
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
 | `PORT` | No | `3000` | HTTP listening port. |
-| `MONITOR_USER` | Required* | unset | Username for the shared dashboard/agent Basic auth credential. |
-| `MONITOR_PASS` | Required* | unset | Password for the shared dashboard/agent Basic auth credential. |
-| `ALLOW_UNAUTHENTICATED` | No | `false` | Must be exactly `true` to permit unauthenticated operation; use only on isolated development networks. |
+| `MONITOR_USER` | Required* | unset | Username for dashboard Basic authentication. |
+| `MONITOR_PASS` | Required* | unset | Password for dashboard Basic authentication. |
+| `AGENT_CREDENTIALS_FILE` | Yes | unset | Owner-only JSON registry, max 256 KiB/1000 entries, of per-agent identity and SHA-256 token hashes; `[]` disables reports. |
+| `ALLOW_UNAUTHENTICATED` | No | `false` | Must be exactly `true` to permit unauthenticated dashboard access; agent reports still require Bearer credentials. |
 | `MAX_REPORT_IDENTITIES` | No | `1000` | Maximum distinct in-memory reporting names; accepted range is 1–10000. |
 | `REPORT_EXPIRY_MS` | No | `86400000` | Remove identities after 24 hours without a report; accepted range is 10 minutes–30 days so stale status remains visible. |
 | `LOCAL_SERVER_NAME` | No | unset | Adds this dashboard host to the reported server list. |
 | `SNMP_TARGETS` | No | empty | Comma-separated SNMP target definitions; see [SNMP monitoring](docs/snmp.md). |
 
-`MONITOR_USER` and `MONITOR_PASS` are required together unless `ALLOW_UNAUTHENTICATED=true` is explicitly set.
+`MONITOR_USER` and `MONITOR_PASS` are required together unless `ALLOW_UNAUTHENTICATED=true` is explicitly set. `AGENT_CREDENTIALS_FILE` is always required, including for dashboard-only installations (use an empty JSON array to explicitly disable agent reporting). Invalid, ambiguous or group/world-readable registry files prevent startup.
 
 ## Host agents
 
@@ -60,7 +67,10 @@ Agents report once and exit by default. Set `INTERVAL_SEC` to a positive number 
 The Node agent uses the root project dependencies. On an agent host, install the project dependencies with `npm ci` under Node 24, then run:
 
 ```sh
-SERVER_NAME=<HOST_NAME> DASHBOARD_URL=https://<DASHBOARD_HOST>/api/report node agent.js
+set -a
+. /etc/cloudtop-agent/credentials
+set +a
+node agent.js
 ```
 
 ### Python agent
@@ -71,10 +81,42 @@ Install Python 3 and `psutil` (either from the OS package manager or in a virtua
 python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install -r requirements-agent.txt
-SERVER_NAME=<HOST_NAME> DASHBOARD_URL=https://<DASHBOARD_HOST>/api/report python3 agent.py
+set -a
+. /etc/cloudtop-agent/credentials
+set +a
+python3 agent.py
 ```
 
-Agent variables are `SERVER_NAME` (host name fallback), `DASHBOARD_URL` (local report URL fallback), `INTERVAL_SEC` (default `0`, one report), `DASHBOARD_USER` and `DASHBOARD_PASS` (optional shared Basic auth credentials). Keep agent and dashboard credentials aligned when Basic auth is enabled.
+Agent variables are `SERVER_NAME` (host name fallback), `DASHBOARD_URL` (local report URL fallback), `INTERVAL_SEC` (default `0`, one report), and the per-agent `DASHBOARD_AGENT_TOKEN`. The server registry binds each token to exactly one `SERVER_NAME`. Agent tokens use Bearer auth only and cannot read dashboard or SNMP endpoints.
+
+### Provision two agents and rotate one credential
+
+On the dashboard host, generate a separate random token per identity and put only its SHA-256 hash in the protected registry. These commands use Node's built-in crypto on Linux or FreeBSD:
+
+Each token below is generated from 32 cryptographically random bytes (256 bits) and encoded as base64url. `hash_agent_token` hashes the token's exact UTF-8 bytes, matching the server's SHA-256 calculation.
+
+```sh
+# Run as the dashboard service owner with write access to /etc/cloudtop-monitor.
+umask 077
+WEB_TOKEN=$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64url'))")
+PYTHON_TOKEN=$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64url'))")
+hash_agent_token() {
+  printf '%s' "$1" | node -e "let s='';process.stdin.setEncoding('utf8');process.stdin.on('data',c=>s+=c).on('end',()=>process.stdout.write(require('node:crypto').createHash('sha256').update(s).digest('hex')))"
+}
+WEB_HASH=$(hash_agent_token "$WEB_TOKEN")
+PYTHON_HASH=$(hash_agent_token "$PYTHON_TOKEN")
+cat >/etc/cloudtop-monitor/agents.json <<EOF
+[
+  {"identity":"web-01","tokenHash":"$WEB_HASH"},
+  {"identity":"firewall-01","tokenHash":"$PYTHON_HASH"}
+]
+EOF
+chmod 600 /etc/cloudtop-monitor/agents.json
+```
+
+Set `AGENT_CREDENTIALS_FILE=/etc/cloudtop-monitor/agents.json` in the dashboard's protected environment. On each agent host, set its own `SERVER_NAME`, `DASHBOARD_URL` and corresponding `DASHBOARD_AGENT_TOKEN` in a protected service environment file. The identity must exactly match the registry entry. Do not put raw tokens in the registry or source control.
+
+To rotate `web-01`, generate a new random token, replace only its `tokenHash`, update only that agent's `DASHBOARD_AGENT_TOKEN`, then restart the dashboard and that agent. The old token stops working when the dashboard reloads the registry. To revoke the agent, remove its registry entry and restart the dashboard. Registry changes take effect only after a dashboard restart.
 
 ## Services and production deployment
 
@@ -82,7 +124,7 @@ See [Linux systemd and FreeBSD rc.d installation](docs/services.md) for platform
 
 ## Authentication and security
 
-Authentication is required at startup unless both `MONITOR_USER` and `MONITOR_PASS` are set or `ALLOW_UNAUTHENTICATED=true` is explicitly selected. Basic auth protects the dashboard, health endpoint and all APIs. Existing unauthenticated installs must set credentials in a protected service environment file or deliberately opt out; agents must use matching `DASHBOARD_USER` and `DASHBOARD_PASS` when auth is on. Basic auth does not encrypt traffic: remote use requires HTTPS at a reverse proxy and trusted proxy-to-app networking. See the [security review](docs/security-review.md) for resolved findings and remaining limitations.
+Dashboard Basic auth protects dashboard, health, API and SNMP routes. `POST /api/report` instead requires a registered per-agent Bearer token and enforces its bound identity. Dashboard credentials cannot submit reports, and agent tokens cannot read dashboard data. `ALLOW_UNAUTHENTICATED=true` opens dashboard routes only; report ingestion remains authenticated. Existing shared-credential deployments must provision the registry and one token per agent, then coordinate the dashboard and agent upgrade. During cutover, unconverted agents receive HTTP 401; there is no Basic-auth reporting fallback. Basic auth does not encrypt traffic: remote use requires HTTPS at a reverse proxy and trusted proxy-to-app networking. See the [security review](docs/security-review.md) for remaining limitations.
 
 ## SNMP monitoring
 

@@ -3,14 +3,14 @@
 # REQUIRE: NETWORK
 # KEYWORD: nojail
 #
-# Add to rc.conf (or rc.conf.local / OPNsense override):
+# Add to a root-only rc.conf.d/cloudtop_agent (or protected OPNsense override):
 #   cloudtop_agent_enable="YES"
 #   cloudtop_agent_server_name="opnsense"
 #   cloudtop_agent_dashboard_url="https://cloudtop.biapps.dev/api/report"
 #   cloudtop_agent_interval_sec="60"
 # Optional: cloudtop_agent_dir="/var/www/html/cloudtop"
 # Optional: cloudtop_agent_python="/usr/local/bin/python3"
-# Optional auth: cloudtop_agent_user="YOUR_USERNAME" cloudtop_agent_pass="YOUR_PASSWORD"
+# Required: cloudtop_agent_token="<unique bearer token for this identity>"
 
 . /etc/rc.subr
 
@@ -27,15 +27,29 @@ cloudtop_agent_interval_sec="${cloudtop_agent_interval_sec:-60}"
 
 load_rc_config $name
 
-# Build env string for env(1); user can override with cloudtop_agent_env
-if [ -z "$cloudtop_agent_env" ]; then
-    cloudtop_agent_env="SERVER_NAME=${cloudtop_agent_server_name} DASHBOARD_URL=${cloudtop_agent_dashboard_url} INTERVAL_SEC=${cloudtop_agent_interval_sec}"
-    [ -n "$cloudtop_agent_user" ] && cloudtop_agent_env="${cloudtop_agent_env} DASHBOARD_USER=${cloudtop_agent_user}"
-    [ -n "$cloudtop_agent_pass" ] && cloudtop_agent_env="${cloudtop_agent_env} DASHBOARD_PASS=${cloudtop_agent_pass}"
+# Export configuration to the daemon's environment, not its command line.
+if [ -n "$cloudtop_agent_env" ]; then
+    set -f
+    for assignment in $cloudtop_agent_env; do
+        case "$assignment" in
+            *=*) export "$assignment" || exit 1 ;;
+            *) echo "ERROR: cloudtop_agent_env entries must be NAME=value" >&2; exit 1 ;;
+        esac
+    done
+    set +f
+else
+    export SERVER_NAME="$cloudtop_agent_server_name"
+    export DASHBOARD_URL="$cloudtop_agent_dashboard_url"
+    export INTERVAL_SEC="$cloudtop_agent_interval_sec"
+    export DASHBOARD_AGENT_TOKEN="$cloudtop_agent_token"
 fi
 
 start_precmd="cloudtop_agent_preflight"
 cloudtop_agent_preflight() {
+    if [ -z "$DASHBOARD_AGENT_TOKEN" ]; then
+        echo "ERROR: set cloudtop_agent_token or include DASHBOARD_AGENT_TOKEN in cloudtop_agent_env" >&2
+        exit 1
+    fi
     if [ ! -x "${cloudtop_agent_python}" ]; then
         echo "ERROR: ${cloudtop_agent_python} not found or not executable" >&2
         exit 1
@@ -46,7 +60,7 @@ cloudtop_agent_preflight() {
     fi
 }
 
-# Run in foreground; daemon backgrounds it and writes pid. env passes vars to python.
-start_cmd="daemon -p ${pidfile} /usr/bin/env ${cloudtop_agent_env} ${cloudtop_agent_python} ${cloudtop_agent_dir}/agent.py"
+# Run in foreground; daemon backgrounds it and writes pid. Credentials remain in the process environment.
+start_cmd="daemon -p ${pidfile} ${cloudtop_agent_python} ${cloudtop_agent_dir}/agent.py"
 
 run_rc_command "$1"

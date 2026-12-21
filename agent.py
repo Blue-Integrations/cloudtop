@@ -7,8 +7,7 @@ Usage:
   SERVER_NAME=web-01 DASHBOARD_URL=https://cloudtop.biapps.dev/api/report python3 agent.py
   # Or run once (default):
   python3 agent.py
-  # With basic auth:
-  DASHBOARD_USER=YOUR_USERNAME DASHBOARD_PASS=YOUR_PASSWORD python3 agent.py
+  # Set DASHBOARD_AGENT_TOKEN to this agent's credential from the dashboard registry.
   # Report every 60 seconds (loop):
   INTERVAL_SEC=60 python3 agent.py
 
@@ -17,6 +16,7 @@ Run via cron on FreeBSD: add to crontab or use /usr/local/etc/rc.d/
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -74,8 +74,7 @@ SERVER_NAME = os.environ.get("SERVER_NAME", "")
 if not SERVER_NAME:
     SERVER_NAME = os.uname().nodename
 INTERVAL_SEC = int(os.environ.get("INTERVAL_SEC", "0") or "0")
-DASHBOARD_USER = os.environ.get("DASHBOARD_USER", "")
-DASHBOARD_PASS = os.environ.get("DASHBOARD_PASS", "")
+DASHBOARD_AGENT_TOKEN = os.environ.get("DASHBOARD_AGENT_TOKEN", "")
 
 
 def get_stats():
@@ -176,17 +175,15 @@ def get_stats():
 
 
 def post_report(payload):
+    if not re.fullmatch(r"[A-Za-z0-9._~-]{32,256}", DASHBOARD_AGENT_TOKEN):
+        raise RuntimeError("DASHBOARD_AGENT_TOKEN is missing or malformed")
     data = json.dumps(payload).encode("utf-8")
     req = Request(
         DASHBOARD_URL,
         data=data,
         method="POST",
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {DASHBOARD_AGENT_TOKEN}"},
     )
-    if DASHBOARD_USER and DASHBOARD_PASS:
-        import base64
-        creds = base64.b64encode(f"{DASHBOARD_USER}:{DASHBOARD_PASS}".encode()).decode()
-        req.add_header("Authorization", f"Basic {creds}")
     try:
         with urlopen(req, timeout=30) as resp:
             if 200 <= resp.status < 300:
