@@ -1,0 +1,24 @@
+services:
+  cloudtop:
+    build: .
+    image: cloudtop:local
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,uid=10001,gid=10001,mode=1770
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./deploy/config/env:/etc/cloudtop-monitor/env:ro
+      - ./deploy/config/agents.json:/run/cloudtop/agents.json:ro
+    environment:
+      PORT: "3000"
+      AGENT_CREDENTIALS_FILE: /run/cloudtop/agents.json
+    healthcheck:
+      test: ["CMD", "node", "/app/deploy/healthcheck.js"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

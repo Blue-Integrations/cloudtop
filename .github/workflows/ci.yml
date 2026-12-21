@@ -20,3 +20,13 @@ jobs:
       - run: npm run check
       - run: python3 -m py_compile agent.py
       - run: python3 -m unittest discover -s test -p 'test_*.py'
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build AMD64 image
+        run: docker build --platform linux/amd64 -t cloudtop:ci .
+      - name: Smoke test container security and authentication
+        run: bash scripts/container-smoke.sh
