@@ -27,13 +27,13 @@ wait_ready() {
   for _ in $(seq 1 30); do
     state="$(docker inspect --format '{{.State.Status}}' "$name" 2>/dev/null || true)"
     [[ "$state" == running ]] || return 1
-    if curl --silent --show-error=false --fail --user 'ci-user:ci-dashboard-pass' "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then return 0; fi
+    if curl --silent --no-show-error --fail --user 'ci-user:ci-dashboard-pass' "http://127.0.0.1:$port/api/health" >/dev/null 2>&1; then return 0; fi
     sleep 1
   done
   return 1
 }
-token_a=ci-agent-alpha-token
-token_b=ci-agent-beta-token
+token_a=ci-agent-alpha-token-0123456789abcdef
+token_b=ci-agent-beta-token-0123456789abcdef
 hash_a="$(printf %s "$token_a" | sha256sum | cut -d' ' -f1)"
 hash_b="$(printf %s "$token_b" | sha256sum | cut -d' ' -f1)"
 printf '[{"identity":"alpha","tokenHash":"%s"},{"identity":"beta","tokenHash":"%s"}]\n' "$hash_a" "$hash_b" > "$tmp/agents.json"
@@ -59,10 +59,10 @@ check 'unauthorized dashboard request rejected'
 test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/")" = 401
 check 'authenticated dashboard health endpoint'
 curl -fsS -u 'ci-user:ci-dashboard-pass' "http://127.0.0.1:$port/api/health" >/dev/null
-report='{"name":"alpha","cpu":{"usagePercent":1},"memory":{"usedPercent":1},"disk":[],"load":{},"uptime":1,"network":{}}'
+report='{"name":"alpha","cpu":{"usagePercent":1},"memory":{"usedPercent":1},"disk":{"usedPercent":1},"load":{"load1":0,"load5":0,"load15":0},"uptime":{"seconds":1},"network":{"rx_sec":0,"tx_sec":0,"rx_bytes":0,"tx_bytes":0}}'
 check 'authorized alpha agent report accepted'
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $token_a" -H 'Content-Type: application/json' -d "$report" "http://127.0.0.1:$port/api/report")" = 200
-impersonate='{"name":"beta","cpu":{"usagePercent":1},"memory":{"usedPercent":1},"disk":[],"load":{},"uptime":1,"network":{}}'
+impersonate='{"name":"beta","cpu":{"usagePercent":1},"memory":{"usedPercent":1},"disk":{"usedPercent":1},"load":{"load1":0,"load5":0,"load15":0},"uptime":{"seconds":1},"network":{"rx_sec":0,"tx_sec":0,"rx_bytes":0,"tx_bytes":0}}'
 check 'agent identity impersonation rejected'
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $token_a" -H 'Content-Type: application/json' -d "$impersonate" "http://127.0.0.1:$port/api/report")" = 403
 check 'credential crossover rejected'
