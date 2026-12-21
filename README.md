@@ -49,8 +49,6 @@ mkdir -p deploy/config
 cp config/env.example deploy/config/env
 printf '[]\n' > deploy/config/agents.json
 chmod 600 deploy/config/env deploy/config/agents.json
-printf 'CLOUDTOP_HEALTH_USER=health\nCLOUDTOP_HEALTH_PASS=%s\n' "$(openssl rand -hex 32)" > .env
-chmod 600 .env
 docker compose up -d --build
 ```
 
@@ -58,7 +56,7 @@ Edit `deploy/config/env` to set dashboard `MONITOR_USER` and `MONITOR_PASS`. Com
 
 The default Compose port binds only to `127.0.0.1:3000`; expose it through a local or trusted reverse proxy configured for HTTPS. Do not publish the dashboard directly to the public internet over HTTP. SNMP is optional: add `SNMP_TARGETS=...` to the mounted env file and ensure the container network can reach intended devices. Communities must be read-only and SNMPv2c sends them unencrypted.
 
-Compose enables a read-only root filesystem, drops all capabilities, disables privilege escalation, and provides a small `/tmp` tmpfs. Its health check calls `/api/health` with Basic authentication built in a Node process from Compose environment values; credentials are not placed in command arguments or health-check output. `docker compose logs -f` follows logs; `docker compose pull && docker compose up -d` upgrades after updating the image reference. Keep the prior image tag/digest to roll back with `docker compose up -d` after restoring that reference. Dashboard reports and SNMP history are in memory and reset on restart. Container host metrics describe the container environment, so keep host agents independently installed on monitored hosts.
+Compose enables a read-only root filesystem, drops all capabilities, disables privilege escalation, and provides a small `/tmp` tmpfs. Its health check reads the mounted dashboard credentials using the same precedence as the server and calls `/api/health` with Basic authentication; credentials are not placed in command arguments or health-check output. `docker compose logs -f` follows logs; `docker compose pull && docker compose up -d` upgrades after updating the image reference. Keep the prior image tag/digest to roll back with `docker compose up -d` after restoring that reference. Dashboard reports and SNMP history are in memory and reset on restart. Container host metrics describe the container environment, so keep host agents independently installed on monitored hosts.
 
 The image is built from a versioned, digest-pinned Node 24 Debian slim base and installs production dependencies with `npm ci`; Docker build context excludes local configuration, credentials, dependencies, tests and development artifacts. The AMD64 CI smoke test checks SNMP binaries, non-root execution, startup configuration, authentication, agent authorization, filesystem restrictions and shutdown. ARM64 should work through the multi-platform base image, but emulated ARM64 validation and multi-architecture publication are deferred to release engineering.
 

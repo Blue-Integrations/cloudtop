@@ -16,8 +16,6 @@ services:
     environment:
       PORT: "3000"
       AGENT_CREDENTIALS_FILE: /run/cloudtop/agents.json
-      CLOUDTOP_HEALTH_USER: ${CLOUDTOP_HEALTH_USER:?set CLOUDTOP_HEALTH_USER in .env}
-      CLOUDTOP_HEALTH_PASS: ${CLOUDTOP_HEALTH_PASS:?set CLOUDTOP_HEALTH_PASS in .env}
     healthcheck:
       test: ["CMD", "node", "/app/deploy/healthcheck.js"]
       interval: 30s
