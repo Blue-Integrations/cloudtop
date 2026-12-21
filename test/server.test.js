@@ -300,7 +300,7 @@ test('agent HTTP error messages do not echo response bodies containing credentia
   try {
     const agentEnv = { ...process.env, DASHBOARD_URL: `http://127.0.0.1:${fakeDashboard.address().port}/api/report`, SERVER_NAME: 'error-check', DASHBOARD_AGENT_TOKEN: disposableToken, INTERVAL_SEC: '0' };
     const nodeHarness = "require('./agent').postReport({name:'error-check'}).catch(error=>{console.error(error.message);process.exitCode=1})";
-    const pythonHarness = "import agent,sys\ntry:\n agent.post_report({'name':'error-check'})\nexcept Exception as error:\n print(str(error),file=sys.stderr)\n sys.exit(1)";
+    const pythonHarness = "import sys,types\nsys.modules['psutil']=types.ModuleType('psutil')\nimport agent\ntry:\n agent.post_report({'name':'error-check'})\nexcept Exception as error:\n print(str(error),file=sys.stderr)\n sys.exit(1)";
     const commands = [[process.execPath, ['-e', nodeHarness]], ['python3', ['-c', pythonHarness]]];
     for (const command of commands) {
       const result = await runCommand(command[0], command[1], agentEnv);
