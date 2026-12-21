@@ -14,6 +14,8 @@ RestartSec=5
 # Required: set both in a protected EnvironmentFile or service manager drop-in.
 # Environment=MONITOR_USER=YOUR_USERNAME
 # Environment=MONITOR_PASS=YOUR_PASSWORD
+# Required: protected JSON registry mapping agent names to SHA-256 token hashes.
+# Environment=AGENT_CREDENTIALS_FILE=/etc/cloudtop-monitor/agents.json
 # For an isolated development instance only, explicitly opt out instead:
 # Environment=ALLOW_UNAUTHENTICATED=true
 # Environment=PORT=3000

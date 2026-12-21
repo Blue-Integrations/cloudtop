@@ -2,80 +2,65 @@
 
 ## Dashboard (central server)
 
-1. Copy the service file and enable it:
+Before starting the dashboard, prepare `/etc/cloudtop-monitor/env` with dashboard credentials and the registry path:
 
-   ```bash
-   sudo cp /var/www/html/cloudtop/systemd/cloudtop-dashboard.service /etc/systemd/system/
-   sudo systemctl daemon-reload
-   sudo systemctl enable cloudtop-dashboard.service
-   sudo systemctl start cloudtop-dashboard.service
-   ```
+Create protected configuration directories first if needed:
 
-2. Optional: edit the unit to set env vars (e.g. `LOCAL_SERVER_NAME`, `MONITOR_USER`, `MONITOR_PASS`):
+```sh
+sudo install -d -m 0700 /etc/cloudtop-monitor /etc/cloudtop-agent
+```
 
-   ```bash
-   sudo systemctl edit --full cloudtop-dashboard.service
-   # Add or uncomment Environment= lines, then:
-   sudo systemctl daemon-reload
-   sudo systemctl restart cloudtop-dashboard.service
-   ```
+```ini
+MONITOR_USER=<DASHBOARD_USERNAME>
+MONITOR_PASS=<DASHBOARD_PASSWORD>
+AGENT_CREDENTIALS_FILE=/etc/cloudtop-monitor/agents.json
+```
 
-3. Check status:
+Create `/etc/cloudtop-monitor/agents.json` as an owner-only JSON array with one record per agent:
 
-   ```bash
-   sudo systemctl status cloudtop-dashboard.service
-   ```
+```json
+[
+  {"identity":"web-01","tokenHash":"<64 lowercase SHA-256 hex characters>"}
+]
+```
+
+Keep both files owner-readable only (`chmod 600`) and owned by the account running the dashboard. The supplied systemd service runs as root by default; if you add `User=`, assign ownership and directory traversal permission to that account. The registry stores hashes, not raw tokens. See the README provisioning example for random token generation and hashing. Use `[]` if agent reporting is intentionally disabled. Old Basic-auth agents cannot report after migration.
+
+Install and start the dashboard:
+
+```sh
+sudo install -m 0644 systemd/cloudtop-dashboard.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now cloudtop-dashboard.service
+sudo systemctl status cloudtop-dashboard.service
+```
+
+The dashboard reads `/etc/cloudtop-monitor/env` itself. Registry edits, credential rotation and revocation take effect after restarting the dashboard.
 
 ## Agent (on each monitored server)
 
-Run the agent on any host that should appear as a card on the dashboard (including the same machine as the dashboard).
+The supplied unit reads `/etc/cloudtop-agent/credentials`. Create a separate file on each agent host with a token bound to that host identity:
 
-1. Copy the service file:
+```ini
+SERVER_NAME=web-01
+DASHBOARD_URL=https://<DASHBOARD_HOST>/api/report
+DASHBOARD_AGENT_TOKEN=<TOKEN_FOR_web-01>
+INTERVAL_SEC=60
+```
 
-   ```bash
-   sudo cp /var/www/html/cloudtop/systemd/cloudtop-agent.service /etc/systemd/system/
-   ```
+Protect it (`chmod 600 /etc/cloudtop-agent/credentials`) and ensure its `SERVER_NAME` exactly matches the registry identity. Install and start:
 
-2. **Edit the unit** to set your dashboard URL and optional server name:
+```sh
+sudo install -m 0644 systemd/cloudtop-agent.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now cloudtop-agent.service
+sudo systemctl status cloudtop-agent.service
+```
 
-   ```bash
-   sudo systemctl edit --full cloudtop-agent.service
-   ```
+Changing the token requires updating only that host's credentials file and restarting its agent. Never put raw tokens in the dashboard registry, tracked files, command arguments or URLs.
 
-   Set at least:
+## Migration from shared Basic agent credentials
 
-   - `Environment=SERVER_NAME=web-01`   (or whatever name you want on the dashboard)
-   - `Environment=DASHBOARD_URL=https://cloudtop.biapps.dev/api/report`   (your real dashboard URL)
+Provision one random token and registry hash per existing reporting identity. Update the dashboard registry and every agent's protected environment file before the server upgrade. The new server intentionally rejects Basic credentials on `POST /api/report`; there is no shared-credential fallback. If deployment is coordinated, update the registry, deploy the dashboard, and restart each agent with its token. An agent not yet migrated will receive HTTP 401 and will not report.
 
-   If the dashboard uses basic auth, add:
-
-   - `Environment=DASHBOARD_USER=YOUR_USERNAME`
-   - `Environment=DASHBOARD_PASS=YOUR_PASSWORD`
-
-   `INTERVAL_SEC=60` makes it report every 60 seconds (already set in the unit).
-
-3. Enable and start:
-
-   ```bash
-   sudo systemctl daemon-reload
-   sudo systemctl enable cloudtop-agent.service
-   sudo systemctl start cloudtop-agent.service
-   ```
-
-4. Check status:
-
-   ```bash
-   sudo systemctl status cloudtop-agent.service
-   ```
-
-## Useful commands
-
-| Action | Dashboard | Agent |
-|--------|-----------|--------|
-| Start | `sudo systemctl start cloudtop-dashboard` | `sudo systemctl start cloudtop-agent` |
-| Stop | `sudo systemctl stop cloudtop-dashboard` | `sudo systemctl stop cloudtop-agent` |
-| Restart | `sudo systemctl restart cloudtop-dashboard` | `sudo systemctl restart cloudtop-agent` |
-| Status | `sudo systemctl status cloudtop-dashboard` | `sudo systemctl status cloudtop-agent` |
-| Logs | `journalctl -u cloudtop-dashboard -f` | `journalctl -u cloudtop-agent -f` |
-
-After `enable`, both will start automatically at boot.
+`ALLOW_UNAUTHENTICATED=true` affects dashboard routes only. It does not bypass agent Bearer authentication. Remote agent traffic must use HTTPS; Node and Python agents retain certificate verification.

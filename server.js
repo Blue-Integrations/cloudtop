@@ -8,6 +8,7 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const si = require('systeminformation');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
@@ -53,7 +54,10 @@ if ((AUTH_USER && !AUTH_PASS) || (!AUTH_USER && AUTH_PASS)) {
   throw new Error('MONITOR_USER and MONITOR_PASS must be configured together');
 }
 
-function authMiddleware(req, res, next) {
+function dashboardAuth(req, res, next) {
+  if (typeof req.headers.authorization === 'string' && /^Bearer\s/i.test(req.headers.authorization)) {
+    return res.status(401).send('Agent credentials cannot access dashboard routes');
+  }
   if (ALLOW_UNAUTHENTICATED) return next();
   const auth = req.headers.authorization;
   if (!auth || !auth.startsWith('Basic ')) {
@@ -66,16 +70,106 @@ function authMiddleware(req, res, next) {
   const user = colon < 0 ? '' : decoded.slice(0, colon);
   const pass = colon < 0 ? '' : decoded.slice(colon + 1);
   const safeEqual = (a, b) => {
-    const left = Buffer.from(a); const right = Buffer.from(b);
-    return left.length === right.length && require('crypto').timingSafeEqual(left, right);
+    const left = crypto.createHash('sha256').update(a, 'utf8').digest();
+    const right = crypto.createHash('sha256').update(b, 'utf8').digest();
+    return crypto.timingSafeEqual(left, right);
   };
-  if (!safeEqual(user, AUTH_USER) || !safeEqual(pass, AUTH_PASS)) {
+  const userMatches = safeEqual(user, AUTH_USER);
+  const passMatches = safeEqual(pass, AUTH_PASS);
+  if (!userMatches || !passMatches) {
     return res.status(401).send('Invalid credentials');
   }
   next();
 }
 
-app.use(authMiddleware);
+function loadAgentCredentials() {
+  const file = process.env.AGENT_CREDENTIALS_FILE;
+  if (file === undefined) throw new Error('Set AGENT_CREDENTIALS_FILE to a protected registry file; use an empty JSON array to disable agent reporting');
+  if (!file.trim()) throw new Error('AGENT_CREDENTIALS_FILE must name a protected JSON registry file');
+  let stat;
+  let contents;
+  try {
+    stat = fs.statSync(file);
+    if (!stat.isFile() || (stat.mode & 0o077) !== 0) throw new Error('registry file must be a regular file with owner-only permissions');
+    if (stat.size > 256 * 1024) throw new Error('registry file exceeds 256 KiB');
+    contents = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    throw new Error(`Cannot load agent credential registry: ${err.message}`);
+  }
+  let records;
+  try { records = JSON.parse(contents); } catch (_) { throw new Error('Agent credential registry must contain valid JSON'); }
+  if (!Array.isArray(records) || records.length > 1000) throw new Error('Agent credential registry must be an array with at most 1000 entries');
+  assertCanonicalUniqueJsonKeys(contents);
+  const byIdentity = new Map();
+  const hashes = new Set();
+  for (const record of records) {
+    if (!record || typeof record !== 'object' || Array.isArray(record) ||
+        Object.keys(record).sort().join(',') !== 'identity,tokenHash' ||
+        typeof record.identity !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(record.identity) ||
+        typeof record.tokenHash !== 'string' || !/^[a-f0-9]{64}$/.test(record.tokenHash)) {
+      throw new Error('Each agent registry entry must contain only a valid identity and 64-character lowercase tokenHash');
+    }
+    if (byIdentity.has(record.identity) || hashes.has(record.tokenHash)) {
+      throw new Error('Agent credential registry contains duplicate identities or token hashes');
+    }
+    byIdentity.set(record.identity, Buffer.from(record.tokenHash, 'hex'));
+    hashes.add(record.tokenHash);
+  }
+  return byIdentity;
+}
+
+function assertCanonicalUniqueJsonKeys(text) {
+  const keysByObject = [];
+  for (let i = 0; i < text.length;) {
+    if (text[i] === '"') {
+      const start = i;
+      i += 1;
+      while (i < text.length) {
+        if (text[i] === '\\') { i += 2; continue; }
+        if (text[i] === '"') break;
+        i += 1;
+      }
+      const raw = text.slice(start, i + 1);
+      i += 1;
+      let after = i;
+      while (/\s/.test(text[after] || '')) after += 1;
+      if (text[after] === ':') {
+        const key = JSON.parse(raw);
+        if (raw !== JSON.stringify(key)) throw new Error('Agent registry property names must not use JSON escapes');
+        const current = keysByObject[keysByObject.length - 1];
+        if (!current || current.has(key)) throw new Error('Agent credential registry contains duplicate or ambiguous fields');
+        current.add(key);
+      }
+      continue;
+    }
+    if (text[i] === '{') keysByObject.push(new Set());
+    else if (text[i] === '}') keysByObject.pop();
+    i += 1;
+  }
+}
+
+const agentCredentials = loadAgentCredentials();
+
+function agentAuth(req, res, next) {
+  const match = typeof req.headers.authorization === 'string'
+    ? req.headers.authorization.match(/^Bearer ([A-Za-z0-9._~-]{32,256})$/)
+    : null;
+  if (!match) return res.status(401).json({ error: 'Agent bearer credential required' });
+  const suppliedHash = crypto.createHash('sha256').update(match[1], 'utf8').digest();
+  let identity = null;
+  for (const [allowedIdentity, expectedHash] of agentCredentials) {
+    if (crypto.timingSafeEqual(suppliedHash, expectedHash)) identity = allowedIdentity;
+  }
+  if (!identity) return res.status(401).json({ error: 'Invalid agent credential' });
+  req.agentIdentity = identity;
+  next();
+}
+
+app.use((req, res, next) => {
+  const isReportRoute = req.path.toLowerCase().replace(/\/+$/, '') === '/api/report';
+  if (req.method === 'POST' && isReportRoute) return agentAuth(req, res, next);
+  return dashboardAuth(req, res, next);
+});
 app.use(express.json({ limit: '256kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -158,6 +252,9 @@ app.post('/api/report', (req, res) => {
   const report = normalizeReport(req.body);
   if (!report) {
     return res.status(400).json({ error: 'Invalid report: "name" and stats (cpu.usagePercent, memory.usedPercent, etc.) required' });
+  }
+  if (report.name !== req.agentIdentity) {
+    return res.status(403).json({ error: 'Agent credential is not authorized for this reporting identity' });
   }
   expireReports();
   if (!serverStats.has(report.name) && serverStats.size >= MAX_REPORT_IDENTITIES) {
