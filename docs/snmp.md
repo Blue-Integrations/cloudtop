@@ -24,6 +24,6 @@ Install `snmpget` for normal polling and `snmpwalk` for the walk endpoint. From 
 snmpwalk -v2c -c <READ_ONLY_COMMUNITY> <HOST_OR_IP>:161 1.3.6.1.2.1.2.2.1.2
 ```
 
-Then check `/api/snmp-get?name=<NAME>` and `/api/snmp-walk?name=<NAME>&oid=1.3.6.1.2.1.2.2.1`. These endpoints run subprocesses using argument arrays (no shell), but the requested OID is passed to the SNMP tool. Restrict these debug routes to trusted operators. `/api/snmp-devices` currently returns the community string, so do not expose it to untrusted clients.
+Then check `/api/snmp-get?name=<NAME>` and `/api/snmp-walk?name=<NAME>&oid=1.3.6.1.2.1.2.2.1`. These endpoints run subprocesses using argument arrays (no shell), but the requested OID is passed to the SNMP tool. Restrict these debug routes to trusted operators. Device API responses omit configured communities, and subprocess diagnostics are not returned to clients. Communities still appear in subprocess arguments and SNMPv2c sends them unencrypted on the network.
 
 Zero traffic can mean a wrong interface index, unsupported 64-bit counters, no traffic during the sample, or a reachability/community issue. Try the correct interface index and, where appropriate, the `use32` option. A complete OID reference and debug response may reveal device details; avoid sharing it publicly.

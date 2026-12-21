@@ -41,10 +41,15 @@ Dashboard variables:
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
 | `PORT` | No | `3000` | HTTP listening port. |
-| `MONITOR_USER` | No | unset | Enables Basic authentication only when both auth variables are set. |
-| `MONITOR_PASS` | No | unset | Password for the shared dashboard/agent Basic auth credential. |
+| `MONITOR_USER` | Required* | unset | Username for the shared dashboard/agent Basic auth credential. |
+| `MONITOR_PASS` | Required* | unset | Password for the shared dashboard/agent Basic auth credential. |
+| `ALLOW_UNAUTHENTICATED` | No | `false` | Must be exactly `true` to permit unauthenticated operation; use only on isolated development networks. |
+| `MAX_REPORT_IDENTITIES` | No | `1000` | Maximum distinct in-memory reporting names; accepted range is 1–10000. |
+| `REPORT_EXPIRY_MS` | No | `86400000` | Remove identities after 24 hours without a report; accepted range is 10 minutes–30 days so stale status remains visible. |
 | `LOCAL_SERVER_NAME` | No | unset | Adds this dashboard host to the reported server list. |
 | `SNMP_TARGETS` | No | empty | Comma-separated SNMP target definitions; see [SNMP monitoring](docs/snmp.md). |
+
+`MONITOR_USER` and `MONITOR_PASS` are required together unless `ALLOW_UNAUTHENTICATED=true` is explicitly set.
 
 ## Host agents
 
@@ -77,11 +82,11 @@ See [Linux systemd and FreeBSD rc.d installation](docs/services.md) for platform
 
 ## Authentication and security
 
-Authentication is off unless both `MONITOR_USER` and `MONITOR_PASS` are set. When enabled, the same Basic credential protects the dashboard, APIs and agent report endpoint; every agent shares it and can report under any server name. Use HTTPS for remote traffic and restrict network access. The read-only [security review](docs/security-review.md) describes current limitations and a small backward-compatible improvement proposal.
+Authentication is required at startup unless both `MONITOR_USER` and `MONITOR_PASS` are set or `ALLOW_UNAUTHENTICATED=true` is explicitly selected. Basic auth protects the dashboard, health endpoint and all APIs. Existing unauthenticated installs must set credentials in a protected service environment file or deliberately opt out; agents must use matching `DASHBOARD_USER` and `DASHBOARD_PASS` when auth is on. Basic auth does not encrypt traffic: remote use requires HTTPS at a reverse proxy and trusted proxy-to-app networking. See the [security review](docs/security-review.md) for resolved findings and remaining limitations.
 
 ## SNMP monitoring
 
-SNMP is optional and configured on the dashboard host through `SNMP_TARGETS`. SNMPv2c communities are sent to `snmpget`/`snmpwalk` as process arguments and are not encrypted on the network. Use a restricted read-only community and a trusted network. See [SNMP monitoring and troubleshooting](docs/snmp.md).
+SNMP is optional and configured on the dashboard host through `SNMP_TARGETS`. Community values are omitted from API output and subprocess diagnostics, but are still passed as subprocess arguments (visible to privileged/local process inspection) and SNMPv2c sends them unencrypted on the network. Use a restricted read-only community and trusted network. See [SNMP monitoring and troubleshooting](docs/snmp.md).
 
 ## Troubleshooting
 
