@@ -49,8 +49,8 @@ Run the agent on any host that should appear as a card on the dashboard (includi
 
    If the dashboard uses basic auth, add:
 
-   - `Environment=DASHBOARD_USER=admin`
-   - `Environment=DASHBOARD_PASS=your-password`
+   - `Environment=DASHBOARD_USER=YOUR_USERNAME`
+   - `Environment=DASHBOARD_PASS=YOUR_PASSWORD`
 
    `INTERVAL_SEC=60` makes it report every 60 seconds (already set in the unit).
 

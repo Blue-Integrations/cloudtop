@@ -10,7 +10,7 @@
 #   cloudtop_agent_interval_sec="60"
 # Optional: cloudtop_agent_dir="/var/www/html/cloudtop"
 # Optional: cloudtop_agent_python="/usr/local/bin/python3"
-# Optional auth: cloudtop_agent_user="admin" cloudtop_agent_pass="secret"
+# Optional auth: cloudtop_agent_user="YOUR_USERNAME" cloudtop_agent_pass="YOUR_PASSWORD"
 
 . /etc/rc.subr
 

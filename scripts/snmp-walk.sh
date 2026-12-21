@@ -2,9 +2,9 @@
 # Run from the server that can reach your devices. Usage:
 #   ./scripts/snmp-walk.sh <host> <community> [oid] [port]
 # Example:
-#   ./scripts/snmp-walk.sh 192.168.88.1 c4ct1
-#   ./scripts/snmp-walk.sh 172.16.10.1 c4ct1 1.3.6.1.2.1.2.2.1
-#   ./scripts/snmp-walk.sh 192.168.88.1 c4ct1 1.3.6.1.2.1.31.1.1.1 161
+#   ./scripts/snmp-walk.sh 192.0.2.1 COMMUNITY
+#   ./scripts/snmp-walk.sh 198.51.100.1 COMMUNITY 1.3.6.1.2.1.2.2.1
+#   ./scripts/snmp-walk.sh 192.0.2.1 COMMUNITY 1.3.6.1.2.1.31.1.1.1 161
 set -e
 HOST="${1:?usage: $0 host community [oid] [port]}"
 COMMUNITY="${2:?usage: $0 host community [oid] [port]}"

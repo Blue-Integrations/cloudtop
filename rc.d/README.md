@@ -11,7 +11,7 @@ cp /var/www/html/cloudtop/rc.d/cloudtop_agent /usr/local/etc/rc.d/cloudtop_agent
 chmod 755 /usr/local/etc/rc.d/cloudtop_agent
 ```
 
-If the agent and Python live elsewhere (e.g. on another partition), copy `agent.py` and the `psutil` dependency there and set `cloudtop_agent_dir` and `cloudtop_agent_python` in step 2.
+If the agent and Python live elsewhere (e.g. on another partition), copy `agent.py`, `python_metrics.py` and the `psutil` dependency there and set `cloudtop_agent_dir` and `cloudtop_agent_python` in step 2.
 
 ## 2. Configure in rc.conf
 
@@ -28,7 +28,7 @@ Optional:
 
 - `cloudtop_agent_dir="/path/to/cloudtop"` – directory containing `agent.py` (default: `/var/www/html/cloudtop`)
 - `cloudtop_agent_python="/usr/local/bin/python3.9"` – Python interpreter (default: `/usr/local/bin/python3`)
-- `cloudtop_agent_user="admin"` and `cloudtop_agent_pass="secret"` – if the dashboard uses basic auth
+- `cloudtop_agent_user="YOUR_USERNAME"` and `cloudtop_agent_pass="YOUR_PASSWORD"` – if the dashboard uses basic auth
 
 Or set everything in one go with a custom env string (overrides the vars above):
 

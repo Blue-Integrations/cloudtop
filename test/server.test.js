@@ -37,6 +37,11 @@ test('authentication protects the dashboard and API', async () => {
   const dashboard = await request('/');
   assert.equal(dashboard.status, 200);
   assert.match(dashboard.headers.get('content-type'), /text\/html/);
+  const html = await dashboard.text();
+  assert.match(html, /Host and network monitoring/);
+  assert.doesNotMatch(html, /cloudtop\.biapps\.dev/);
+  assert.match(html, /class="stat-chip network"/);
+  assert.match(html, /cpu\.physicalCores/);
 });
 
 test('reports are validated, stored, updated and listed in name order', async () => {
@@ -63,6 +68,9 @@ test('stats and unconfigured SNMP endpoints respond', async () => {
   assert.equal(response.status, 200);
   const stats = await response.json();
   for (const key of ['cpu', 'memory', 'disk', 'load', 'uptime', 'network', 'timestamp']) assert.ok(stats[key], key);
+  assert.equal(stats.memory.used, stats.memory.total - stats.memory.available);
+  assert.ok(stats.memory.available >= stats.memory.free);
+  assert.ok(stats.cpu.cores >= stats.cpu.physicalCores);
   assert.deepEqual(await (await request('/api/snmp-devices')).json(), { devices: [] });
   assert.equal((await request('/api/snmp-get?name=missing')).status, 400);
   assert.equal((await request('/api/snmp-walk?name=missing')).status, 400);

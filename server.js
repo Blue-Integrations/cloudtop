@@ -12,6 +12,7 @@ const si = require('systeminformation');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const execFileP = promisify(execFile);
+const { normalizeMemory } = require('./metrics');
 
 // Load env from config file if not set (so you don't need to put secrets in systemd).
 // Check: ./config/env, ./config/snmp.env, /etc/cloudtop-monitor/env
@@ -140,6 +141,7 @@ async function getLocalStats() {
   const diskUsagePercent = totalDisk > 0 ? (usedDisk / totalDisk) * 100 : 0;
   const net = networkStats[0] || {};
   const diskIo = Array.isArray(diskIO) ? diskIO[0] : diskIO;
+  const memory = normalizeMemory(mem);
   return {
     cpu: {
       cores: cpu.cores,
@@ -151,10 +153,7 @@ async function getLocalStats() {
       systemPercent: Math.round(currentLoad.currentLoadSystem * 100) / 100,
     },
     memory: {
-      total: mem.total,
-      used: mem.used,
-      free: mem.free,
-      usedPercent: Math.round((mem.used / mem.total) * 10000) / 100,
+      ...memory,
       swapTotal: mem.swaptotal,
       swapUsed: mem.swapused,
       swapFree: mem.swapfree,

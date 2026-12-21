@@ -16,8 +16,8 @@ Environment=DASHBOARD_URL=http://127.0.0.1:3000/api/report
 # Report every 60 seconds (0 = run once and exit)
 Environment=INTERVAL_SEC=60
 # Optional: if dashboard uses basic auth
-# Environment=DASHBOARD_USER=admin
-# Environment=DASHBOARD_PASS=your-password
+# Environment=DASHBOARD_USER=YOUR_USERNAME
+# Environment=DASHBOARD_PASS=YOUR_PASSWORD
 
 [Install]
 WantedBy=multi-user.target

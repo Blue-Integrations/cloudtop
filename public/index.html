@@ -342,6 +342,16 @@
     }
     .stat-chip .v .down { color: var(--accent); }
     .stat-chip .v .up { color: var(--ok); }
+    .stat-chip.network .v {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.15rem 0.35rem;
+      overflow: visible;
+      text-overflow: clip;
+      font-size: 0.68rem;
+    }
+    .stat-chip.network .v > span { white-space: nowrap; }
     .empty {
       padding: 2.2rem 1.4rem;
       text-align: center;
@@ -459,7 +469,7 @@
         </div>
         <div>
           <h1>Cloudtop</h1>
-          <p>cloudtop.biapps.dev · fleet monitor</p>
+          <p>Host and network monitoring</p>
         </div>
       </div>
       <div class="header-meta">
@@ -505,7 +515,7 @@
       num: (n, d = 2) => (n == null ? '—' : Number(n).toFixed(d)),
       bytes: (n) => {
         if (n == null || Number.isNaN(Number(n))) return '—';
-        const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
         let v = Number(n);
         let i = 0;
         while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
@@ -514,7 +524,7 @@
       },
       rate: (n) => {
         if (n == null || Number.isNaN(Number(n))) return '0 B/s';
-        const units = ['B/s', 'KB/s', 'MB/s', 'GB/s'];
+        const units = ['B/s', 'KiB/s', 'MiB/s', 'GiB/s'];
         let v = Math.max(0, Number(n));
         let i = 0;
         while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
@@ -644,7 +654,10 @@
         const memPct = typeof mem.usedPercent === 'number' ? mem.usedPercent : null;
         const diskPct = typeof disk.usedPercent === 'number' ? disk.usedPercent : null;
         const names = splitName(s.name);
-        const cores = cpu.cores ? cpu.cores + ' cores' : '';
+        const cores = [
+          cpu.cores ? cpu.cores + ' logical' : '',
+          cpu.physicalCores ? cpu.physicalCores + ' physical' : '',
+        ].filter(Boolean).join(' · ');
         const brand = cpu.brand ? cpu.brand.replace(/\s+/g, ' ') : '';
         const sub = [brand, cores].filter(Boolean).join(' · ') || 'Host metrics';
         const dot = statusDot(s);
@@ -669,9 +682,9 @@
               ${gauge(diskPct, 'Disk')}
             </div>
             <div class="meta-row">
-              <div class="stat-chip">
+              <div class="stat-chip network">
                 <div class="k">Network</div>
-                <div class="v"><span class="down">↓ ${fmt.rate(net && net.rx_sec)}</span> · <span class="up">↑ ${fmt.rate(net && net.tx_sec)}</span></div>
+                <div class="v"><span class="down">↓ ${fmt.rate(net && net.rx_sec)}</span><span class="up">↑ ${fmt.rate(net && net.tx_sec)}</span></div>
               </div>
               <div class="stat-chip">
                 <div class="k">Load</div>

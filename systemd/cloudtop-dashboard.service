@@ -12,8 +12,8 @@ RestartSec=5
 # Optional: uncomment and set for this host to appear in the grid
 # Environment=LOCAL_SERVER_NAME=cloudtop
 # Optional: basic auth for the dashboard
-# Environment=MONITOR_USER=admin
-# Environment=MONITOR_PASS=your-password
+# Environment=MONITOR_USER=YOUR_USERNAME
+# Environment=MONITOR_PASS=YOUR_PASSWORD
 # Environment=PORT=3000
 
 [Install]

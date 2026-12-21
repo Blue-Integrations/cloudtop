@@ -8,7 +8,7 @@ Usage:
   # Or run once (default):
   python3 agent.py
   # With basic auth:
-  DASHBOARD_USER=admin DASHBOARD_PASS=secret python3 agent.py
+  DASHBOARD_USER=YOUR_USERNAME DASHBOARD_PASS=YOUR_PASSWORD python3 agent.py
   # Report every 60 seconds (loop):
   INTERVAL_SEC=60 python3 agent.py
 
@@ -23,6 +23,7 @@ import time
 from datetime import datetime, timezone
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
+from python_metrics import normalize_memory
 
 try:
     import psutil
@@ -83,7 +84,7 @@ def get_stats():
 
     # Memory
     mem = psutil.virtual_memory()
-    mem_used_pct = (mem.used / mem.total * 100) if mem.total else 0
+    memory = normalize_memory(mem.total, mem.free, mem.available)
     swap = psutil.swap_memory()
 
     # Disk (aggregate all mounted partitions)
@@ -148,10 +149,7 @@ def get_stats():
             "systemPercent": 0,
         },
         "memory": {
-            "total": mem.total,
-            "used": mem.used,
-            "free": mem.free,
-            "usedPercent": round(mem_used_pct, 2),
+            **memory,
             "swapTotal": swap.total,
             "swapUsed": swap.used,
             "swapFree": swap.free,
