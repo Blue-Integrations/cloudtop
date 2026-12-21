@@ -1,189 +1,99 @@
-# Cloudtop Server Monitor
+# Cloudtop
 
-Lightweight **multi-server** monitoring dashboard for **cloudtop.biapps.dev**. Shows 12–15 compact cards per screen (CPU, memory, disk, load, uptime) with server name and status. Multiple systems send their stats to the central dashboard via a small agent.
+Cloudtop is a lightweight monitoring dashboard for small fleets. A central Node.js service serves a browser dashboard, collects reports from host agents, and can poll network devices over SNMP. It is intended for trusted, small deployments where operators can provide HTTPS and network access around the service.
 
-## What it does
+## Features and architecture
 
-- **Dashboard** – Grid of small cards (one per server): server name, CPU %, Mem %, Disk %, load average, uptime. Status dot: green (fresh), yellow (>1 min), red (stale).
-- **Central server** – Accepts reports at `POST /api/report` and serves the aggregated view at `GET /api/servers`.
-- **Optional local host** – If this machine should appear in the grid, set `LOCAL_SERVER_NAME`; the app will push its own stats periodically.
-- **Agent** – Run `agent.js` (Node) or `agent.py` (Python) on each monitored server (with `SERVER_NAME` and `DASHBOARD_URL`) to push stats; use cron or a loop.
+- The dashboard process collects local host metrics and serves the static dashboard and JSON API.
+- Node.js or Python agents collect metrics from monitored hosts and send JSON reports to the dashboard.
+- Optional SNMP polling adds network device traffic graphs.
+- Report state and SNMP history live in process memory. A restart clears them; the next report and poll repopulate the view. There is no database or historical archive.
+
+## Supported platforms and requirements
+
+Use Node.js 24 or newer for the dashboard and Node.js agent. Python agent support targets Linux and FreeBSD and requires Python 3 and `psutil`. SNMP polling requires Net-SNMP command line tools (`snmpget`; `snmpwalk` for the walk endpoint). Production systemd units call the host's `/usr/bin/node`; they do not require nvm.
 
 ## Quick start
 
-**Central dashboard (this repo):**
+Install nvm using its [official instructions](https://github.com/nvm-sh/nvm#installing-and-updating), then install dependencies and start the dashboard:
 
-```bash
-cd /var/www/html/cloudtop
-npm install
-# Optional: include this host in the grid
-export LOCAL_SERVER_NAME=cloudtop
+```sh
+git clone <REPOSITORY_URL>
+cd <CHECKOUT_DIRECTORY>
+nvm install
+nvm use
+node --version
+npm --version
+npm ci
 npm start
 ```
 
-Open `http://localhost:3000`. If no servers have reported yet, you’ll see “No servers reporting yet”.
+Open `http://127.0.0.1:3000`. For an agent to report to this instance, configure `DASHBOARD_URL` to `http://<DASHBOARD_HOST>:3000/api/report` and a `SERVER_NAME`.
 
-**On each monitored server (run the agent):**
+## Dashboard installation and configuration
 
-**Node (Linux, etc.):**
-```bash
-# Copy this repo (or at least agent.js + node_modules from a clone), then:
-SERVER_NAME=web-01 DASHBOARD_URL=https://cloudtop.biapps.dev/api/report node agent.js
+Install the repository on the dashboard host, select Node 24 with nvm for development or provision a supported system Node runtime for production, then run `npm ci` and `npm start`. The default port is `3000`; `PORT` overrides it. The server listens on `0.0.0.0`.
+
+Configuration is loaded from the first existing file in this order: `<checkout>/config/env`, `<checkout>/config/snmp.env`, `/etc/cloudtop-monitor/env`. Files accept simple `KEY=value` lines and comments beginning with `#`; already-set process environment variables win. Only one file is read. Copy `config/env.example` to one of the supported locations and restrict its permissions because it can contain secrets. Service manager environment values take precedence over file values.
+
+Dashboard variables:
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `PORT` | No | `3000` | HTTP listening port. |
+| `MONITOR_USER` | No | unset | Enables Basic authentication only when both auth variables are set. |
+| `MONITOR_PASS` | No | unset | Password for the shared dashboard/agent Basic auth credential. |
+| `LOCAL_SERVER_NAME` | No | unset | Adds this dashboard host to the reported server list. |
+| `SNMP_TARGETS` | No | empty | Comma-separated SNMP target definitions; see [SNMP monitoring](docs/snmp.md). |
+
+## Host agents
+
+Agents report once and exit by default. Set `INTERVAL_SEC` to a positive number to keep an agent running and report on that interval. Set `SERVER_NAME` to the displayed host name; otherwise the platform host name is used. `DASHBOARD_URL` defaults to `http://127.0.0.1:3000/api/report`.
+
+### Node.js agent
+
+The Node agent uses the root project dependencies. On an agent host, install the project dependencies with `npm ci` under Node 24, then run:
+
+```sh
+SERVER_NAME=<HOST_NAME> DASHBOARD_URL=https://<DASHBOARD_HOST>/api/report node agent.js
 ```
 
-**Python (FreeBSD, Linux):**
-```bash
-pip install -r requirements-agent.txt   # or: pip install psutil
-SERVER_NAME=web-01 DASHBOARD_URL=https://cloudtop.biapps.dev/api/report python3 agent.py
+### Python agent
+
+Install Python 3 and `psutil` (either from the OS package manager or in a virtual environment):
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -r requirements-agent.txt
+SERVER_NAME=<HOST_NAME> DASHBOARD_URL=https://<DASHBOARD_HOST>/api/report python3 agent.py
 ```
 
-- Run once: `node agent.js` or `python3 agent.py` (exits after one report).
-- Run every 60s: `INTERVAL_SEC=60 node agent.js` or `INTERVAL_SEC=60 python3 agent.py` (stays running).
-- Or cron: `* * * * * cd /path/to/cloudtop && SERVER_NAME=web-01 DASHBOARD_URL=... node agent.js` (or `python3 agent.py`).
+Agent variables are `SERVER_NAME` (host name fallback), `DASHBOARD_URL` (local report URL fallback), `INTERVAL_SEC` (default `0`, one report), `DASHBOARD_USER` and `DASHBOARD_PASS` (optional shared Basic auth credentials). Keep agent and dashboard credentials aligned when Basic auth is enabled.
 
-If the dashboard uses basic auth, set `DASHBOARD_USER` and `DASHBOARD_PASS` when running the agent.
+## Services and production deployment
 
-## Checks
+See [Linux systemd and FreeBSD rc.d installation](docs/services.md) for platform-specific service steps. Put the dashboard behind a TLS reverse proxy for remote access. Basic authentication is not encrypted by itself; do not expose it over plain HTTP. See [security considerations](docs/security-review.md) for current trust model limitations.
 
-Run `npm ci` to install the locked dependencies, then `npm run check` to check JavaScript syntax and run the HTTP tests. The tests bind an ephemeral loopback port and exercise authentication, report handling, dashboard serving, stats, and unconfigured SNMP routes. Run `python3 -m py_compile agent.py` to check Python syntax.
+## Authentication and security
 
-GitHub Actions runs these checks on pushes and pull requests across Node 18, 20, 22, and 24. The tests do not cover real SNMP devices or a deployed reverse proxy.
+Authentication is off unless both `MONITOR_USER` and `MONITOR_PASS` are set. When enabled, the same Basic credential protects the dashboard, APIs and agent report endpoint; every agent shares it and can report under any server name. Use HTTPS for remote traffic and restrict network access. The read-only [security review](docs/security-review.md) describes current limitations and a small backward-compatible improvement proposal.
 
-## Production (cloudtop.biapps.dev)
+## SNMP monitoring
 
-1. **Reverse proxy** – Proxy `https://cloudtop.biapps.dev` to `http://127.0.0.1:3000` with HTTPS (e.g. Let’s Encrypt).
-2. **Optional basic auth** – Set `MONITOR_USER` and `MONITOR_PASS` to protect the UI; use `DASHBOARD_USER` / `DASHBOARD_PASS` on agents.
-3. **Process manager** – Run the dashboard under PM2 or systemd. Run the agent on each host via cron or PM2.
+SNMP is optional and configured on the dashboard host through `SNMP_TARGETS`. SNMPv2c communities are sent to `snmpget`/`snmpwalk` as process arguments and are not encrypted on the network. Use a restricted read-only community and a trusted network. See [SNMP monitoring and troubleshooting](docs/snmp.md).
 
-### Nginx reverse proxy
+## Troubleshooting
 
-1. **Install Nginx** (if needed) and create a server block, e.g. `/etc/nginx/sites-available/cloudtop` or under `conf.d/`:
+- `npm ci` rejects the runtime: run `nvm install` and `nvm use` in the checkout, then verify `node --version` is 24 or newer.
+- An agent report fails: check `DASHBOARD_URL`, DNS/firewall access, dashboard authentication settings and service logs.
+- Dashboard has no hosts: confirm the agent uses the `/api/report` endpoint and a stable `SERVER_NAME`; data is not retained after a dashboard restart.
+- SNMP devices show down or zero traffic: check interface index, read-only community and UDP reachability using [the SNMP guide](docs/snmp.md).
 
-```nginx
-server {
-    listen 80;
-    server_name cloudtop.biapps.dev;
+## Development, checks and contributions
 
-    location / {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-}
-```
+Use the Node version selected by `.nvmrc` (`24`), install exactly from the lockfile with `npm ci`, and run `npm run check`. Python agent syntax can be checked with `python3 -m py_compile agent.py`. CI runs the same checks on Node 24. Please keep changes focused, update relevant documentation, and include regression coverage for behavior changes. The project has no declared license; ask the owner before adding one.
 
-2. **Enable the site** and reload Nginx:
+See [API reference](docs/api.md) for routes and response behavior.
 
-```bash
-# Debian/Ubuntu
-sudo ln -s /etc/nginx/sites-available/cloudtop /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
-
-# Or copy to conf.d and reload
-sudo nginx -t && sudo systemctl reload nginx
-```
-
-3. **HTTPS with Let’s Encrypt** (Certbot):
-
-```bash
-sudo apt install certbot python3-certbot-nginx   # or: certbot --nginx
-sudo certbot --nginx -d cloudtop.biapps.dev
-```
-
-Certbot will add a `listen 443 ssl` server block and redirect HTTP→HTTPS. Ensure DNS for `cloudtop.biapps.dev` points to this host before running certbot.
-
-4. **Optional: basic auth at Nginx** (instead of in the Node app):
-
-```bash
-sudo apt install apache2-utils
-sudo htpasswd -c /etc/nginx/.htpasswd-cloudtop admin
-```
-
-Add to the `location /` block (inside the `server` that has `listen 443 ssl`):
-
-```nginx
-    auth_basic "Cloudtop Monitor";
-    auth_basic_user_file /etc/nginx/.htpasswd-cloudtop;
-```
-
-Then reload Nginx. Agents must use the same credentials in `DASHBOARD_USER` and `DASHBOARD_PASS`.
-
-## Environment variables
-
-**Dashboard (server.js):**
-
-| Variable             | Description                                      |
-|----------------------|--------------------------------------------------|
-| `PORT`               | HTTP port (default `3000`)                       |
-| `MONITOR_USER`       | Basic auth username (optional)                   |
-| `MONITOR_PASS`       | Basic auth password (optional)                   |
-| `LOCAL_SERVER_NAME`  | If set, this host’s stats are pushed into the grid |
-| `SNMP_TARGETS`       | Optional SNMP devices. Format: `name:host:port:community` or `name:host:port:community:ifindex` or `...:ifindex:use32`. Comma-separated. Default interface index is 1. Use `ifindex` for WAN (e.g. `:2` for second interface). Add `:use32` to prefer 32-bit counters (e.g. FreeBSD/OPNsense when 64-bit counters stay unchanged). Find indices: `snmpwalk -v2c -c c4ct1 192.168.88.1 1.3.6.1.2.1.2.2.1.2`. Requires `snmpget` (install `snmp` or `net-snmp`). |
-
-**SNMP traffic OIDs (what we poll for the graph)**  
-We use standard interface octet counters; the graph shows bytes per second from the **difference** between two polls (every 60s). OIDs (append `.<ifIndex>` for your interface, e.g. `.2` for ether1-Internet):
-
-| What        | OID (base) | Full example (ifIndex 2) |
-|------------|------------|---------------------------|
-| Bytes in   | 1.3.6.1.2.1.31.1.1.1.6  (ifHCInOctets, 64-bit) or 1.3.6.1.2.1.2.2.1.10 (ifInOctets, 32-bit) | .6.2 or .10.2 |
-| Bytes out  | 1.3.6.1.2.1.31.1.1.1.10 (ifHCOutOctets) or 1.3.6.1.2.1.2.2.1.16 (ifOutOctets) | .10.2 or .16.2 |
-| Interfaces | 1.3.6.1.2.1.2.2.1.2 (ifDescr – names) | walk to see all |
-
-We try 64-bit first, then 32-bit. The value must **increment** between polls for the graph to show traffic; if it doesn’t change, rate is 0. Check with:  
-`snmpget -v2c -c COMM 192.168.88.1 1.3.6.1.2.1.31.1.1.1.6.2` then again a minute later – the number should increase.
-
-**SNMP debugging (no graphing / wrong interface)**  
-Run these **on the same host as the dashboard** (it must be able to reach the device):
-
-- **Walk interfaces** (see indices and names):  
-  `./scripts/snmp-walk.sh 192.168.88.1 c4ct1 1.3.6.1.2.1.2.2.1`  
-  Or in the browser (target must be in `SNMP_TARGETS`):  
-  `https://cloudtop.biapps.dev/api/snmp-walk?name=Frontier&oid=1.3.6.1.2.1.2.2.1`
-- **Test the OIDs we use** (sysUpTime, ifInOctets, ifOutOctets):  
-  `https://cloudtop.biapps.dev/api/snmp-get?name=Frontier`  
-  If you see `FAIL` or `ERROR`, the device may use different OIDs or the dashboard host cannot reach the device. Fix interface index in `SNMP_TARGETS` (5th field) from the walk output.
-
-**Where to put config without editing the systemd file**
-
-The dashboard loads environment variables from a **config file** on startup (so you don’t have to put `SNMP_TARGETS` or other secrets in the unit file). It checks, in order:
-
-1. **`/var/www/html/cloudtop/config/env`** (or `config/env` next to `server.js`)
-2. **`/var/www/html/cloudtop/config/snmp.env`**
-3. **`/etc/cloudtop-monitor/env`**
-
-Create one of these files with `KEY=value` lines (comments with `#` allowed). Only variables that are **not** already set in the environment are applied. Example:
-
-```bash
-# /var/www/html/cloudtop/config/env  or  /etc/cloudtop-monitor/env
-SNMP_TARGETS=192.168.88.1:161:c4ct1,172.16.10.1:161:c4ct1
-# LOCAL_SERVER_NAME=cloudtop
-# MONITOR_USER=admin
-# MONITOR_PASS=your-password
-```
-
-Then restart the dashboard. No need to add `EnvironmentFile` to the systemd unit unless you prefer to keep the config only in `/etc/cloudtop-monitor/env` and point the unit at it with one line: `EnvironmentFile=-/etc/cloudtop-monitor/env`.
-
-**Agent (agent.js / agent.py):**
-
-| Variable          | Description                                           |
-|-------------------|-------------------------------------------------------|
-| `SERVER_NAME`     | Name shown on the dashboard (default: hostname)       |
-| `DASHBOARD_URL`   | Full URL to report endpoint (e.g. `https://.../api/report`) |
-| `INTERVAL_SEC`    | If > 0, report every N seconds (default: 0 = once)   |
-| `DASHBOARD_USER`  | Basic auth user for dashboard (optional)              |
-| `DASHBOARD_PASS`  | Basic auth password (optional)                        |
-
-The Python agent (`agent.py`) uses **psutil** and works on FreeBSD and Linux. Install with `pip install psutil` or `pip install -r requirements-agent.txt`.
-
-## API
-
-- **POST /api/report** – Body: `{ name, cpu, memory, disk, load, uptime, network, timestamp }` (same shape as GET /api/stats plus `name`). Stores latest report per name.
-- **GET /api/servers** – Returns `{ servers: [ { name, lastSeen, stale, stats }, ... ] }` for the dashboard.
-- **GET /api/snmp-devices** – Returns `{ devices: [ { name, host, port, up, sysUpTime, historyIn, historyOut, inRate, outRate, stale }, ... ] }` when `SNMP_TARGETS` is set. Used for the SNMP graph section on the dashboard.
-- **GET /api/stats** – Single-host stats (same shape as report body minus `name`); used by the agent or for debugging.
-- **GET /api/health** – `{ "ok": true, "time": "..." }` for health checks.
-
-No database required; state is in memory (report per server name).
+See [metric definitions](docs/metrics.md) for memory, CPU, disk and network semantics and unit comparisons.

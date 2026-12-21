@@ -4,7 +4,7 @@
  * Usage:
  *   SERVER_NAME=web-01 DASHBOARD_URL=https://cloudtop.biapps.dev/api/report node agent.js
  *   # Or run once: node agent.js
- *   # With basic auth: DASHBOARD_USER=admin DASHBOARD_PASS=secret node agent.js
+ *   # With basic auth: DASHBOARD_USER=YOUR_USERNAME DASHBOARD_PASS=YOUR_PASSWORD node agent.js
  * Run via cron every 1–2 min or as a loop (default: report once and exit).
  */
 
@@ -12,6 +12,7 @@ const os = require('os');
 const si = require('systeminformation');
 const https = require('https');
 const http = require('http');
+const { normalizeMemory } = require('./metrics');
 
 const DASHBOARD_URL = process.env.DASHBOARD_URL || 'http://127.0.0.1:3000/api/report';
 const SERVER_NAME = process.env.SERVER_NAME || os.hostname();
@@ -43,6 +44,7 @@ async function getStats() {
   const diskUsagePercent = totalDisk > 0 ? (usedDisk / totalDisk) * 100 : 0;
   const net = networkStats[0] || {};
   const diskIo = Array.isArray(diskIO) ? diskIO[0] : diskIO;
+  const memory = normalizeMemory(mem);
 
   return {
     name: SERVER_NAME,
@@ -56,10 +58,7 @@ async function getStats() {
       systemPercent: Math.round(currentLoad.currentLoadSystem * 100) / 100,
     },
     memory: {
-      total: mem.total,
-      used: mem.used,
-      free: mem.free,
-      usedPercent: Math.round((mem.used / mem.total) * 10000) / 100,
+      ...memory,
       swapTotal: mem.swaptotal,
       swapUsed: mem.swapused,
       swapFree: mem.swapfree,
