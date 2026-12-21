@@ -1,7 +1,8 @@
 services:
   cloudtop:
     build: .
-    image: cloudtop:local
+    image: ${CLOUDTOP_IMAGE:-cloudtop:local}
+    pull_policy: ${CLOUDTOP_PULL_POLICY:-build}
     restart: unless-stopped
     read_only: true
     tmpfs:

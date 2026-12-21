@@ -40,7 +40,7 @@ The empty registry disables agent reports. For a protected dashboard with agents
 
 ### Container deployment
 
-Build locally with `docker build -t cloudtop:local .`. The Debian 13 compatible Node 24 image includes Net-SNMP (`snmpget`, `snmpwalk`) and `tini`; the application runs as UID/GID 10001. Distroless was evaluated but is not used because supported SNMP functionality requires the distribution Net-SNMP utilities; assembling their runtime dependencies separately would add maintenance risk for this small service.
+Build locally with `docker build -t cloudtop:local .`. The Debian 13 compatible Node 24 image includes Net-SNMP (`snmpget`, `snmpwalk`) and `tini`; the application runs as UID/GID 10001. Distroless was evaluated but is not used because supported SNMP functionality requires the distribution Net-SNMP utilities; assembling their runtime dependencies separately would add maintenance risk for this small service. Compose defaults to building `cloudtop:local` locally.
 
 For a local reverse proxy or trusted ingress, copy the examples and protect them:
 
@@ -49,16 +49,34 @@ mkdir -p deploy/config
 cp config/env.example deploy/config/env
 printf '[]\n' > deploy/config/agents.json
 chmod 600 deploy/config/env deploy/config/agents.json
-docker compose up -d --build
 ```
 
-Edit `deploy/config/env` to set dashboard `MONITOR_USER` and `MONITOR_PASS`. Compose mounts this file read-only at the server-supported `/etc/cloudtop-monitor/env` path. The registry is mounted read-only at `/run/cloudtop/agents.json`; leave it as `[]` for dashboard-only mode. The image UID/GID is 10001:10001, and the registry must be a regular file with no group or other permissions (for example mode 0600). For remote agents, provision separate identities and SHA-256 token hashes using the existing agent provisioning instructions; each agent token is bound to exactly one report identity.
+Edit `deploy/config/env` to set dashboard `MONITOR_USER` and `MONITOR_PASS`. The env file and registry must be owned by UID/GID 10001:10001 and have mode 0600 so the container user can read them. Start the local image with:
+
+```sh
+sudo chown 10001:10001 deploy/config/env deploy/config/agents.json
+sudo chmod 600 deploy/config/env deploy/config/agents.json
+docker compose up -d
+```
+
+The release workflow is designed to publish versioned Linux/AMD64 images to `ghcr.io/blue-integrations/cloudtop`. No GHCR image or GitHub Release is available from this work yet. After an operator publishes a release, use its exact version in `CLOUDTOP_IMAGE`; set `CLOUDTOP_PULL_POLICY=always` so Compose pulls the published image instead of building the checkout:
+
+```sh
+printf 'CLOUDTOP_IMAGE=ghcr.io/blue-integrations/cloudtop:1.2.3\nCLOUDTOP_PULL_POLICY=always\n' >> .env
+chmod 600 .env
+docker compose pull
+docker compose up -d
+```
+
+Replace `1.2.3` with an actually published version. See [docs/releasing.md](docs/releasing.md) for release commands, tags, verification and rollback.
+
+Compose mounts the env file read-only at the server-supported `/etc/cloudtop-monitor/env` path. The registry is mounted read-only at `/run/cloudtop/agents.json`; leave it as `[]` for dashboard-only mode. The registry must be a regular file with no group or other permissions. For remote agents, provision separate identities and SHA-256 token hashes using the existing agent provisioning instructions; each agent token is bound to exactly one report identity.
 
 The default Compose port binds only to `127.0.0.1:3000`; expose it through a local or trusted reverse proxy configured for HTTPS. Do not publish the dashboard directly to the public internet over HTTP. SNMP is optional: add `SNMP_TARGETS=...` to the mounted env file and ensure the container network can reach intended devices. Communities must be read-only and SNMPv2c sends them unencrypted.
 
 Compose enables a read-only root filesystem, drops all capabilities, disables privilege escalation, and provides a small `/tmp` tmpfs. Its health check reads the mounted dashboard credentials using the same precedence as the server and calls `/api/health` with Basic authentication; credentials are not placed in command arguments or health-check output. `docker compose logs -f` follows logs; `docker compose pull && docker compose up -d` upgrades after updating the image reference. Keep the prior image tag/digest to roll back with `docker compose up -d` after restoring that reference. Dashboard reports and SNMP history are in memory and reset on restart. Container host metrics describe the container environment, so keep host agents independently installed on monitored hosts.
 
-The image is built from a versioned, digest-pinned Node 24 Debian slim base and installs production dependencies with `npm ci`; Docker build context excludes local configuration, credentials, dependencies, tests and development artifacts. The AMD64 CI smoke test checks SNMP binaries, non-root execution, startup configuration, authentication, agent authorization, filesystem restrictions and shutdown. ARM64 should work through the multi-platform base image, but emulated ARM64 validation and multi-architecture publication are deferred to release engineering.
+The image is built from a versioned, digest-pinned Node 24 Debian slim base and installs production dependencies with `npm ci`; Docker build context excludes local configuration, credentials, dependencies, tests and development artifacts. CI and the release workflow check AMD64 runtime behavior using the same container smoke harness. Releases publish Linux/AMD64 images.
 
 Install the repository on the dashboard host, select Node 24 with nvm for development or provision a supported system Node runtime for production, then run `npm ci` and `npm start`. The default port is `3000`; `PORT` overrides it. The server listens on `0.0.0.0`.
 
