@@ -1,24 +1,26 @@
-# Security architecture review
+# Security status
 
-This is a read-only review of the current implementation, not a claim that the service is safe to expose publicly. The review did not change authentication or report handling.
+This document records the implemented hardening and the security work still outstanding. Cloudtop remains intended for trusted small deployments behind network controls; these changes do not make it suitable for direct public exposure without HTTPS and operational protections.
 
-## Confirmed current behavior and limitations
+## Resolved in CLOUD-SEC-01
 
-- Dashboard authentication is disabled by default. The middleware allows every request when either `MONITOR_USER` or `MONITOR_PASS` is unset. When both are set, one global Basic credential protects the UI and every route, including `POST /api/report`.
-- Dashboard users and all reporting agents share the same credential pair (`MONITOR_USER`/`MONITOR_PASS` at the dashboard and `DASHBOARD_USER`/`DASHBOARD_PASS` at agents). There are no per-agent identities or authorization scopes.
-- Any client that can reach an unauthenticated instance can submit reports and read monitoring data. Even with Basic auth, any credential holder can submit a report under any `name` and overwrite that server's latest stats: identity is taken from the request body and is not bound to the credential.
-- JSON request bodies are limited to 256 KiB. The report validator only insists on a non-empty string name, with no semantic validation for metric values. There is no request rate limiting, name length bound, host count limit or memory expiry; reports under arbitrary distinct names can grow the in-memory map without bound.
-- Both agents use their platform's default TLS verification when sending HTTPS requests. The Node agent selects the built-in `https` module without disabling certificate checks. Python `urllib` uses its default verified SSL context. The default URL is HTTP loopback, so credentials are protected by TLS only when an HTTPS URL is configured.
-- SNMP debug endpoints are behind the same optional global auth. `snmp-walk` accepts a caller-supplied OID and passes it as a separate argument to `execFile` (no shell expansion). This avoids shell injection; the OID is still not validated. `/api/snmp-devices` returns SNMP community strings directly. SNMP communities are also passed in subprocess arguments, which may be visible to local process inspection, and v2c sends them unencrypted on the network.
-- Dashboard and agent credentials can be put in systemd or rc configuration, shell environments, or config files. Environment values and service definitions may be visible to privileged/local process or configuration inspection. The app does not log the Basic header or configured passwords, but shell command lines used to launch agents can expose credentials to local process listings and shell history. Do not place real values in tracked files.
+- Startup now fails unless both `MONITOR_USER` and `MONITOR_PASS` are configured, or the operator explicitly sets `ALLOW_UNAUTHENTICATED=true`. Basic auth protects the dashboard, health endpoint and every API route.
+- SNMP community strings are omitted from API responses. Device responses use explicit fields, and subprocess diagnostics are not returned to clients or included in application error logs.
+- Report names, required metric objects, numeric values, timestamps and disk mount structure are validated. Unknown report fields are discarded. Names are limited to 128 permitted characters.
+- Report identity storage is bounded by `MAX_REPORT_IDENTITIES` (default 1000). Existing identities continue to update at capacity. Entries expire after `REPORT_EXPIRY_MS` without a report (default 24 hours); the 10-minute stale status remains visible until expiry.
+- The existing 256 KiB request body limit is retained.
 
-## Small backward-compatible future improvement
+## Migration and operation
 
-Add a separate optional agent credential mechanism while preserving existing Basic-auth deployments: keep `MONITOR_USER`/`MONITOR_PASS` for dashboard users, and allow each agent to present a distinct revocable token mapped to an allowed server name. Accept existing shared Basic credentials during a migration period, then let operators disable that legacy path. Store token hashes in protected configuration, compare credentials safely, and authorize the report name against the token's allowed identity. This allows one agent credential to be revoked without changing dashboard access or every other agent. Also remove `community` from the public SNMP device response as a small independent fix.
+Existing unauthenticated installations must configure both `MONITOR_USER` and `MONITOR_PASS` before upgrading. Set matching `DASHBOARD_USER` and `DASHBOARD_PASS` on each current agent. If the instance is deliberately isolated and unauthenticated, set `ALLOW_UNAUTHENTICATED=true` explicitly. Keep credentials in protected service environment files or service manager secrets, not tracked files. Health checks use the same Basic credentials and must be updated accordingly.
 
-## Follow-up priorities
+Basic authentication does not provide transport encryption. Remote dashboard and agent traffic must use HTTPS terminated by a reverse proxy with a valid certificate; keep the proxy-to-dashboard link on a trusted network and restrict direct application port access. The application itself serves HTTP.
 
-1. Remove SNMP community strings from API output and require authentication or network restrictions for SNMP debug routes.
-2. Add server-name binding and separately revocable agent credentials.
-3. Bound report names, validate metric shapes/ranges, cap tracked hosts and expire inactive entries.
-4. Add rate limiting at the reverse proxy or application boundary and document required HTTPS/network controls.
+## Remaining risks and deferred work
+
+- All dashboard users and agents still share one credential. Any credential holder can read monitoring data and submit reports.
+- Report names are validated but not bound to credentials. A credential holder can impersonate or overwrite any registered identity. Individual agent credentials, identity binding, authorization separation, rotation and revocation are deferred to CLOUD-AUTH-01.
+- SNMPv2c communities remain unencrypted on the network and are passed in `snmpget`/`snmpwalk` process arguments, where privileged or local process inspection may expose them. Use a restricted read-only community, trusted network, and protected configuration file. SNMPv3 is not implemented.
+- No application request rate limiter is enabled. A naive per-IP limiter can throttle legitimate agents behind shared NAT or reverse proxies; apply suitable limits at a trusted proxy with agent traffic accounted for.
+- The bounded in-memory report store is not durable and clears at restart. Expiry runs on report and server-list requests; an idle process may retain expired entries until the next such request.
+- Basic credentials in environment/service configuration may be visible to privileged local users. Agent launch environment and service files require appropriate access controls.

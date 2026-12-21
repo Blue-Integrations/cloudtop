@@ -11,9 +11,11 @@ Restart=on-failure
 RestartSec=5
 # Optional: uncomment and set for this host to appear in the grid
 # Environment=LOCAL_SERVER_NAME=cloudtop
-# Optional: basic auth for the dashboard
+# Required: set both in a protected EnvironmentFile or service manager drop-in.
 # Environment=MONITOR_USER=YOUR_USERNAME
 # Environment=MONITOR_PASS=YOUR_PASSWORD
+# For an isolated development instance only, explicitly opt out instead:
+# Environment=ALLOW_UNAUTHENTICATED=true
 # Environment=PORT=3000
 
 [Install]

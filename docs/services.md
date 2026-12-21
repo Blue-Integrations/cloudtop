@@ -13,7 +13,7 @@ sudo install -m 0644 systemd/cloudtop-dashboard.service /etc/systemd/system/
 sudo install -m 0644 systemd/cloudtop-agent.service /etc/systemd/system/
 ```
 
-Edit the copied units' `WorkingDirectory` to `<INSTALL_DIRECTORY>`. Set `SERVER_NAME` and `DASHBOARD_URL` in the agent unit. If authentication is enabled, supply the matching agent credential. Use a drop-in or a protected `EnvironmentFile` for secrets rather than a tracked unit file. The dashboard can read `/etc/cloudtop-monitor/env` as described in the README.
+Edit the copied units' `WorkingDirectory` to `<INSTALL_DIRECTORY>`. Before starting the dashboard, configure both `MONITOR_USER` and `MONITOR_PASS` in a protected `EnvironmentFile` or service manager drop-in; startup fails when either is missing. Set matching `DASHBOARD_USER` and `DASHBOARD_PASS` for the agent. Existing unauthenticated installations must migrate before upgrading, or explicitly set `ALLOW_UNAUTHENTICATED=true` only for an isolated instance. The dashboard can read `/etc/cloudtop-monitor/env` as described in the README.
 
 Enable only the services needed on this host:
 
@@ -44,7 +44,7 @@ cloudtop_agent_dashboard_url="https://<DASHBOARD_HOST>/api/report"
 cloudtop_agent_interval_sec="60"
 ```
 
-The script defaults to `/var/www/html/cloudtop`, `/usr/local/bin/python3`, the system host name, loopback dashboard URL and 60 seconds. Override these when the install differs. Optional `cloudtop_agent_user` and `cloudtop_agent_pass` configure the shared Basic credential. The `cloudtop_agent_env` setting replaces the assembled environment string. Keep config files readable only by administrators.
+The script defaults to `/var/www/html/cloudtop`, `/usr/local/bin/python3`, the system host name, loopback dashboard URL and 60 seconds. Override these when the install differs. Set `cloudtop_agent_user` and `cloudtop_agent_pass` to the dashboard's shared Basic credential. The `cloudtop_agent_env` setting replaces the assembled environment string. Keep config files readable only by administrators.
 
 ```sh
 service cloudtop_agent start
