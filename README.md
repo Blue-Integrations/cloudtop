@@ -179,7 +179,11 @@ SNMP is optional and configured on the dashboard host through `SNMP_TARGETS`. Co
 
 ## Development, checks and contributions
 
-Use the Node version selected by `.nvmrc` (`24`), install exactly from the lockfile with `npm ci`, and run `npm run check`. Python agent syntax can be checked with `python3 -m py_compile agent.py`. CI runs the same checks on Node 24. Please keep changes focused, update relevant documentation, and include regression coverage for behavior changes. The project has no declared license; ask the owner before adding one.
+Use the Node version selected by `.nvmrc` (`24`), install exactly from the lockfile with `npm ci`, and run `npm run check`. Python agent syntax can be checked with `python3 -m py_compile agent.py`. CI runs the same checks on Node 24. Please keep changes focused, update relevant documentation, and include regression coverage for behavior changes.
+
+## License
+
+Cloudtop is licensed under the BSD 3-Clause License. See [LICENSE](LICENSE) for the full license text. Copyright (c) 2026 Andrew Lemstrom.
 
 See [API reference](docs/api.md) for routes and response behavior.
 
