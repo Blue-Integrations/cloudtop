@@ -13,6 +13,7 @@ const indexScript = path.join(root, 'scripts', 'inspect-release-index.js');
 const tagScript = path.join(root, 'scripts', 'validate-release-tag.js');
 const source = 'https://github.com/Blue-Integrations/cloudtop';
 const version = '1.0.0';
+const { version: packageVersion } = require('../package.json');
 const revision = '0123456789abcdef';
 
 function alias(tags, tag, channel) {
@@ -60,14 +61,15 @@ function inspect(index, expectedSource = source, expectedVersion = version, expe
 }
 
 test('release tag validation accepts stable and RC tags matching package.json', () => {
-  for (const tag of ['v1.0.0', 'v1.0.0-rc.1']) {
+  for (const tag of [`v${packageVersion}`, `v${packageVersion}-rc.1`]) {
     const result = spawnSync(process.execPath, [tagScript, tag], { cwd: root, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
   }
 });
 
 test('release tag validation rejects unsupported SemVer forms and mismatched versions', () => {
-  for (const tag of ['v1.0.1', 'v1.01.0', 'v1.0.0-rc.0', 'v1.0.0-beta.1']) {
+  const [major, minor, patch] = packageVersion.split('.').map(Number);
+  for (const tag of [`v${major}.${minor}.${patch + 1}`, `v${major}.0${minor}.${patch}`, `v${packageVersion}-rc.0`, `v${packageVersion}-beta.1`]) {
     const result = spawnSync(process.execPath, [tagScript, tag], { cwd: root, encoding: 'utf8' });
     assert.notEqual(result.status, 0, tag);
   }

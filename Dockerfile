@@ -12,7 +12,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends snmp tini ca-ce
  && useradd --system --uid 10001 --gid cloudtop --home-dir /nonexistent --shell /usr/sbin/nologin cloudtop
 WORKDIR /app
 COPY --from=deps --chown=10001:10001 /app/node_modules ./node_modules
-COPY --chown=10001:10001 package.json server.js metrics.js public ./
+COPY --chown=10001:10001 package.json server.js metrics.js ./
+COPY --chown=10001:10001 public ./public
 COPY --chown=10001:10001 deploy/healthcheck.js ./deploy/healthcheck.js
 USER 10001:10001
 EXPOSE 3000
