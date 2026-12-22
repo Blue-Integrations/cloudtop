@@ -55,6 +55,7 @@ jobs:
       packages: write
       id-token: write
       attestations: write
+      artifact-metadata: write
     outputs:
       image: ${{ steps.image.outputs.image }}
       digest: ${{ steps.existing.outputs.digest || steps.build.outputs.digest }}
