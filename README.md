@@ -63,7 +63,7 @@ sudo chmod 600 deploy/config/env deploy/config/agents.json
 docker compose up -d
 ```
 
-The release workflow is designed to publish versioned Linux/AMD64 images to `ghcr.io/blue-integrations/cloudtop`. No GHCR image or GitHub Release is available from this work yet. After an operator publishes a release, use its exact version in `CLOUDTOP_IMAGE`; set `CLOUDTOP_PULL_POLICY=always` so Compose pulls the published image instead of building the checkout:
+The release workflow publishes versioned Linux/AMD64 images to `ghcr.io/blue-integrations/cloudtop`. To deploy a published release, use its exact version in `CLOUDTOP_IMAGE`; set `CLOUDTOP_PULL_POLICY=always` so Compose pulls the published image instead of building the checkout:
 
 ```sh
 printf 'CLOUDTOP_IMAGE=ghcr.io/blue-integrations/cloudtop:1.2.3\nCLOUDTOP_PULL_POLICY=always\n' >> .env
