@@ -59,6 +59,10 @@ check 'unauthorized dashboard request rejected'
 test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/")" = 401
 check 'authenticated dashboard health endpoint'
 curl -fsS -u 'ci-user:ci-dashboard-pass' "http://127.0.0.1:$port/api/health" >/dev/null
+check 'authenticated dashboard page served'
+page="$(curl -sS -u 'ci-user:ci-dashboard-pass' -w '\n%{http_code}' "http://127.0.0.1:$port/")"
+test "${page##*$'\n'}" = 200
+grep -F '<title>Cloudtop · Fleet Monitor</title>' <<<"$page" >/dev/null
 report='{"name":"alpha","cpu":{"usagePercent":1},"memory":{"usedPercent":1},"disk":{"usedPercent":1},"load":{"load1":0,"load5":0,"load15":0},"uptime":{"seconds":1},"network":{"rx_sec":0,"tx_sec":0,"rx_bytes":0,"tx_bytes":0}}'
 check 'authorized alpha agent report accepted'
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $token_a" -H 'Content-Type: application/json' -d "$report" "http://127.0.0.1:$port/api/report")" = 200
