@@ -352,6 +352,12 @@
       font-size: 0.68rem;
     }
     .stat-chip.network .v > span { white-space: nowrap; }
+    .filesystem-list { display: grid; gap: 0.45rem; }
+    .filesystem-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 0.6rem; padding: 0.45rem 0.6rem; border: 1px solid var(--border); border-radius: 9px; min-width: 0; }
+    .filesystem-row.warn { border-color: rgba(251,191,36,.5); }
+    .filesystem-row.danger { border-color: rgba(248,113,113,.65); }
+    .filesystem-mount { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: .72rem; }
+    .filesystem-value { color: var(--muted); font: .68rem 'IBM Plex Mono', monospace; text-align: right; }
     .empty {
       padding: 2.2rem 1.4rem;
       text-align: center;
@@ -541,6 +547,12 @@
         parts.push(m + 'm');
         return parts.join(' ');
       },
+      swap: (memory) => {
+        const { swapTotal: total, swapUsed: used, swapFree: available } = memory || {};
+        if (![total, used, available].every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0)) return 'Unavailable';
+        if (total === 0) return 'Disabled';
+        return fmt.bytes(Math.min(used, total)) + ' / ' + fmt.bytes(total) + ' (' + Math.round(Math.min(used, total) / total * 100) + '%)';
+      },
       rel: (ms) => {
         if (!ms) return 'never';
         const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -569,7 +581,7 @@
     function escapeHtml(s) {
       const div = document.createElement('div');
       div.textContent = s == null ? '' : String(s);
-      return div.innerHTML;
+      return div.innerHTML.replace(/"/g, '&quot;');
     }
 
     function splitName(name) {
@@ -650,6 +662,7 @@
         const load = st.load;
         const uptime = st.uptime;
         const net = st.network;
+        const mounts = Array.isArray(disk.mounts) ? disk.mounts.filter((m) => m && typeof m.mount === 'string' && Number.isFinite(m.size) && m.size > 0 && Number.isFinite(m.used) && m.used >= 0).slice(0, 256) : [];
         const cpuPct = typeof cpu.usagePercent === 'number' ? cpu.usagePercent : null;
         const memPct = typeof mem.usedPercent === 'number' ? mem.usedPercent : null;
         const diskPct = typeof disk.usedPercent === 'number' ? disk.usedPercent : null;
@@ -698,7 +711,16 @@
                 <div class="k">Disk</div>
                 <div class="v">${fmt.bytes(disk.used)} / ${fmt.bytes(disk.total)}</div>
               </div>
+              <div class="stat-chip">
+                <div class="k">Swap</div>
+                <div class="v">${escapeHtml(fmt.swap(mem))}</div>
+              </div>
             </div>
+            ${mounts.length ? `<div class="filesystem-list">${mounts.map((m) => {
+              const pct = Math.min(100, Math.max(0, m.used / m.size * 100));
+              const level = pct >= 90 ? 'danger' : pct >= 75 ? 'warn' : '';
+              return `<div class="filesystem-row ${level}" title="${escapeHtml(m.mount)} · ${fmt.bytes(m.used)} used of ${fmt.bytes(m.size)}"><span class="filesystem-mount">${escapeHtml(m.mount)}</span><span class="filesystem-value">${pct.toFixed(1)}%</span><span class="filesystem-value">${fmt.bytes(m.used)} / ${fmt.bytes(m.size)}</span></div>`;
+            }).join('')}</div>` : ''}
           </article>
         `;
       }).join('');

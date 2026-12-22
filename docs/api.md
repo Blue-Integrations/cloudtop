@@ -27,7 +27,7 @@ The dashboard loads `AGENT_CREDENTIALS_FILE` at startup. It must be an owner-onl
 
 The in-memory identity cap is `MAX_REPORT_IDENTITIES` (default 1000, allowed range 1–10000). Existing identities can still update at capacity; new ones receive HTTP 503. Entries expire after `REPORT_EXPIRY_MS` without a report (default 86400000, 24 hours; allowed range 10 minutes–30 days). Invalid or out-of-range values fail startup. Freshness and expiry use server receipt time, not the report timestamp. Hosts become stale after 10 minutes, so stale entries remain visible until expiry. Expiry runs when reports arrive or the server list is requested.
 
-Disk mount lists are limited to 256 entries, and each filesystem and mount label is bounded to 128 and 1024 characters. CPU brand strings are limited to 256 characters. Nested mount fields are allowlisted.
+Disk mount lists are limited to 256 entries, and each filesystem and mount label is bounded to 128 and 1024 characters. Valid mount entries expose `fs`, `mount`, `size` (total bytes), `used` (bytes), and normalized `usePercent`; exact filesystem/mount duplicates are removed and invalid or zero-capacity entries are omitted. Older v1.0.0 agents without mount arrays or swap fields remain accepted. Swap fields are optional non-negative byte counts in `memory.swapTotal`, `memory.swapUsed`, and `memory.swapFree` (available bytes). Incomplete swap triplets are omitted from normalized reports; complete triplets are clamped to total, and zero total represents disabled swap. Existing numeric validation still rejects malformed supplied values. CPU brand strings are limited to 256 characters. Nested mount fields are allowlisted.
 
 Metric units and calculation details are documented in [metric definitions](metrics.md).
 

@@ -155,8 +155,9 @@ test('reports use receipt time for freshness and allowlist stored nested fields'
   const post = (body) => agentRequest('/api/report', body.name.trim(), body);
   assert.equal((await post(validReport(' zeta '))).status, 200);
   assert.equal((await post(validReport('alpha'))).status, 200);
+  assert.equal((await post({ ...validReport('alpha'), memory: { ...validReport('alpha').memory, swapTotal: 100, swapUsed: 150, swapFree: 0 } })).status, 200);
   const oldAgentTimestamp = '1970-01-01T00:00:00.000Z';
-  assert.equal((await post({ ...validReport('zeta'), timestamp: oldAgentTimestamp, cpu: { ...validReport('zeta').cpu, usagePercent: 34 }, disk: { ...validReport('zeta').disk, mounts: [{ fs: 'testfs', mount: '/test', size: 10, used: 4, usePercent: 40, injected: 'drop-me' }] }, secret: 'must-not-store' })).status, 200);
+  assert.equal((await post({ ...validReport('zeta'), timestamp: oldAgentTimestamp, cpu: { ...validReport('zeta').cpu, usagePercent: 34 }, disk: { ...validReport('zeta').disk, mounts: [{ fs: 'testfs', mount: '/test', size: 10, used: 4, usePercent: 40, injected: 'drop-me' }, { fs: 'testfs', mount: '/test', size: 10, used: 4 }, { fs: 'other', mount: '/other', size: 0, used: 0 }] }, secret: 'must-not-store' })).status, 200);
   const { servers } = await (await request('/api/servers')).json();
   assert.deepEqual(servers.map((entry) => entry.name), ['alpha', 'zeta']);
   assert.equal(servers[1].stats.cpu.usagePercent, 34);
@@ -165,6 +166,19 @@ test('reports use receipt time for freshness and allowlist stored nested fields'
   assert.ok(Date.now() - servers[1].lastSeen < 5000);
   assert.equal(servers[1].stale, false);
   assert.equal('injected' in servers[1].stats.disk.mounts[0], false);
+  assert.equal(servers[1].stats.disk.mounts.length, 1);
+  assert.equal(servers[1].stats.disk.mounts[0].usePercent, 40);
+  const alpha = servers.find((entry) => entry.name === 'alpha');
+  assert.equal(alpha.stats.memory.swapTotal, 100);
+  assert.equal(alpha.stats.memory.swapUsed, 100);
+  assert.equal(alpha.stats.memory.swapFree, 0);
+  const incompleteSwap = validReport('alpha');
+  delete incompleteSwap.memory.swapUsed;
+  delete incompleteSwap.memory.swapFree;
+  incompleteSwap.memory.swapTotal = 100;
+  assert.equal((await post(incompleteSwap)).status, 200);
+  const updatedAlpha = (await (await request('/api/servers')).json()).servers.find((entry) => entry.name === 'alpha');
+  assert.equal('swapTotal' in updatedAlpha.stats.memory, false);
   assert.equal(servers[1].stale, false);
   assert.equal((await fetch(base + '/api/report', { method: 'POST', headers: { authorization: `Bearer ${tokenFor('zeta')}`, 'content-type': 'application/json' }, body: '{' })).status, 400);
 });
@@ -173,7 +187,7 @@ test('report validation rejects invalid names, fields, numbers and malformed sha
   for (const name of ['bad name', '../host', 'x'.repeat(129), '', 'host/one', '__proto__']) {
     assert.equal((await agentRequest('/api/report', 'web-01', validReport(name))).status, 400);
   }
-  for (const body of [null, [], { ...validReport('web-01'), cpu: [] }, { ...validReport('web-01'), disk: { usedPercent: NaN } }, { ...validReport('web-01'), load: { load1: -1, load5: 0, load15: 0 } }, { ...validReport('web-01'), timestamp: 'invalid' }, { ...validReport('web-01'), cpu: { ...validReport('web-01').cpu, brand: 'x'.repeat(257) } }, { ...validReport('web-01'), disk: { ...validReport('web-01').disk, mounts: Array(257).fill({}) } }, { ...validReport('web-01'), disk: { ...validReport('web-01').disk, mounts: [{ mount: 'x'.repeat(1025) }] } }]) {
+  for (const body of [null, [], { ...validReport('web-01'), cpu: [] }, { ...validReport('web-01'), disk: { usedPercent: NaN } }, { ...validReport('web-01'), memory: { ...validReport('web-01').memory, swapUsed: -1 } }, { ...validReport('web-01'), load: { load1: -1, load5: 0, load15: 0 } }, { ...validReport('web-01'), timestamp: 'invalid' }, { ...validReport('web-01'), cpu: { ...validReport('web-01').cpu, brand: 'x'.repeat(257) } }, { ...validReport('web-01'), disk: { ...validReport('web-01').disk, mounts: Array(257).fill({}) } }, { ...validReport('web-01'), disk: { ...validReport('web-01').disk, mounts: [{ mount: 'x'.repeat(1025) }] } }]) {
     assert.equal((await agentRequest('/api/report', 'web-01', body)).status, 400);
   }
 });
