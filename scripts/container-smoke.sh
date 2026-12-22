@@ -5,6 +5,7 @@ tmp="$(mktemp -d)"
 tmp="$(realpath "$tmp")"
 [[ -n "$tmp" && -d "$tmp" && "$tmp" == /* ]] || { echo "invalid fixture directory" >&2; exit 1; }
 name="cloudtop-ci-$$"
+admin_name="cloudtop-ci-admin-$$"
 failed_check=initialization
 cleanup() {
   status=$?
@@ -17,7 +18,11 @@ cleanup() {
       docker logs "$name" 2>&1 | sed -E 's/(MONITOR_PASS|CLOUDTOP_HEALTH_PASS|Authorization: Bearer)[^[:space:]]*/\1=[REDACTED]/g' >&2 || true
     fi
   fi
-  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker rm -f "$name" "$admin_name" >/dev/null 2>&1 || true
+  # The writable registry directory belongs to the container user, so remove it as root inside a container.
+  if [[ -d "$tmp/data" ]]; then
+    docker run --rm --network none --user 0:0 --entrypoint /bin/rm -v "$tmp:/fixtures" "$image" -rf /fixtures/data >/dev/null 2>&1 || true
+  fi
   rm -rf "$tmp"
   exit "$status"
 }
@@ -63,6 +68,8 @@ check 'authenticated dashboard page served'
 page="$(curl -sS -u 'ci-user:ci-dashboard-pass' -w '\n%{http_code}' "http://127.0.0.1:$port/")"
 test "${page##*$'\n'}" = 200
 grep -F '<title>Cloudtop · Fleet Monitor</title>' <<<"$page" >/dev/null
+check 'administration absent unless configured'
+test "$(curl -s -o /dev/null -w '%{http_code}' -u 'ci-user:ci-dashboard-pass' "http://127.0.0.1:$port/admin/")" = 404
 report='{"name":"alpha","cpu":{"usagePercent":1},"memory":{"usedPercent":1},"disk":{"usedPercent":1},"load":{"load1":0,"load5":0,"load15":0},"uptime":{"seconds":1},"network":{"rx_sec":0,"tx_sec":0,"rx_bytes":0,"tx_bytes":0}}'
 check 'authorized alpha agent report accepted'
 test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $token_a" -H 'Content-Type: application/json' -d "$report" "http://127.0.0.1:$port/api/report")" = 200
@@ -75,5 +82,41 @@ check 'authenticated health-check script'
 docker exec -e CLOUDTOP_HEALTH_USER=ci-user -e CLOUDTOP_HEALTH_PASS=ci-dashboard-pass "$name" node /app/deploy/healthcheck.js
 check 'clean container shutdown'
 docker stop -t 5 "$name" >/dev/null
+check 'administrative container startup'
+mkdir "$tmp/data"
+docker run --rm --network none --user 0:0 --entrypoint /bin/sh -v "$tmp:/fixtures" "$image" -c 'cp /fixtures/agents.json /fixtures/data/agents.json && chown -R 10001:10001 /fixtures/data && chmod 700 /fixtures/data && chmod 600 /fixtures/data/agents.json'
+docker run -d --name "$admin_name" --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16m,uid=10001,gid=10001,mode=1770 -v "$tmp/data:/var/lib/cloudtop" -v "$tmp/env:/etc/cloudtop-monitor/env:ro" --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1::3000 -e AGENT_CREDENTIALS_FILE=/var/lib/cloudtop/agents.json -e MONITOR_ADMIN_USER=ci-admin -e MONITOR_ADMIN_PASS=ci-admin-password-0123 "$image" >/dev/null
+name_before="$name"
+name="$admin_name"
+port="$(docker port "$name" 3000/tcp | sed 's/.*://')"
+wait_ready || { echo 'administrative container failed to become ready' >&2; exit 1; }
+admin_url="http://127.0.0.1:$port/admin"
+admin_auth='ci-admin:ci-admin-password-0123'
+check 'administrative page served only to the administrator'
+curl -fsS -u "$admin_auth" "$admin_url/" | grep -F '<title>Cloudtop · Administration</title>' >/dev/null
+test "$(curl -s -o /dev/null -w '%{http_code}' -u 'ci-user:ci-dashboard-pass' "$admin_url/")" = 401
+check 'agent registration'
+csrf="$(curl -fsS -u "$admin_auth" "$admin_url/api/session" | sed -n 's/.*"csrfToken":"\([^"]*\)".*/\1/p')"
+created="$(curl -fsS -u "$admin_auth" -H 'Content-Type: application/json' -H "X-CSRF-Token: $csrf" -d '{"identity":"gamma"}' "$admin_url/api/agents")"
+token_c="$(sed -n 's/.*"token":"\([^"]*\)".*/\1/p' <<<"$created")"
+gamma="${report/alpha/gamma}"
+report_gamma() { curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $token_c" -H 'Content-Type: application/json' -d "$gamma" "http://127.0.0.1:$port/api/report"; }
+test "$(report_gamma)" = 200
+check 'registration survives a container restart'
+docker restart -t 5 "$name" >/dev/null
+port="$(docker port "$name" 3000/tcp | sed 's/.*://')"
+admin_url="http://127.0.0.1:$port/admin"
+wait_ready || { echo 'restarted container failed to become ready' >&2; exit 1; }
+test "$(report_gamma)" = 200
+check 'revocation is immediate'
+csrf="$(curl -fsS -u "$admin_auth" "$admin_url/api/session" | sed -n 's/.*"csrfToken":"\([^"]*\)".*/\1/p')"
+curl -fsS -u "$admin_auth" -X DELETE -H 'Content-Type: application/json' -H "X-CSRF-Token: $csrf" "$admin_url/api/agents/gamma" >/dev/null
+test "$(report_gamma)" = 401
+check 'audit log without secrets'
+logs="$(docker logs "$name" 2>&1)"
+grep -F '"operation":"revoke","identity":"gamma"' <<<"$logs" >/dev/null
+if grep -F -e "$token_c" -e ci-admin-password-0123 <<<"$logs" >/dev/null; then echo 'secret found in logs' >&2; exit 1; fi
+docker stop -t 5 "$name" >/dev/null
+name="$name_before"
 check complete
 echo 'Container smoke test passed'

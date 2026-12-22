@@ -8,6 +8,8 @@ node_modules/
 !.env.example
 config/env
 config/*.env
+deploy/config/
+deploy/data/
 
 # Logs and runtime state
 *.log

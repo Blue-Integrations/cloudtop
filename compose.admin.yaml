@@ -1,0 +1,13 @@
+# Opt-in agent key administration: keeps the registry in a writable directory.
+# Use as: docker compose -f compose.yaml -f compose.admin.yaml up -d
+# Follow the migration steps in docs/admin.md before enabling.
+services:
+  cloudtop:
+    volumes:
+      - type: bind
+        source: ./deploy/data
+        target: /var/lib/cloudtop
+        bind:
+          create_host_path: false
+    environment:
+      AGENT_CREDENTIALS_FILE: /var/lib/cloudtop/agents.json

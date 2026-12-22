@@ -8,7 +8,7 @@
     "start": "node server.js",
     "dev": "node server.js",
     "test": "node --test",
-    "check": "node --check server.js && node --check agent.js && npm test"
+    "check": "node --check server.js && node --check agent.js && node --check registry.js && node --check admin-router.js && node --check admin/admin.js && node --check scripts/migrate-registry.js && npm test"
   },
   "engines": {
     "node": ">=24"

@@ -7,8 +7,29 @@ Authentication is split by route. The dashboard and every API route except repor
 | Dashboard Basic credential | Allowed, unless dashboard auth is explicitly disabled | Rejected |
 | Registered agent Bearer token | Rejected | Allowed only for its bound identity |
 | Missing or invalid credential | Rejected unless dashboard auth is explicitly disabled | Rejected |
+| Administrator Basic credential | Rejected unless dashboard auth is explicitly disabled | Rejected |
 
-The dashboard loads `AGENT_CREDENTIALS_FILE` at startup. It must be an owner-only JSON file containing an array such as `[ { "identity": "web-01", "tokenHash": "<64 lowercase SHA-256 hex characters>" } ]`. The file is limited to 256 KiB and 1000 entries; property names must be canonical and unique. Raw tokens are never stored. The credential is a base64url token of at least 32 characters; the server hashes it with SHA-256 and compares fixed-size digests using constant-time comparison. Duplicate identities, duplicate token hashes, duplicate/ambiguous entry fields, invalid hashes, invalid JSON, loose file permissions and unreadable files fail startup. The file owner must be the dashboard service account and its mode must not grant group or other permissions. An empty array is valid and disables agent reporting. Change the registry and restart the dashboard to apply additions, rotations or revocations.
+## Administrative routes
+
+See [agent key administration](admin.md) for setup. These exist only when `MONITOR_ADMIN_USER` and `MONITOR_ADMIN_PASS` are set; otherwise `/admin` returns 404. All require the administrator Basic credential, whatever `ALLOW_UNAUTHENTICATED` says. Dashboard and agent credentials receive 401. Responses carry `Cache-Control: no-store`, and no CORS headers are sent.
+
+| Method and path | Behavior |
+| --- | --- |
+| `GET /admin/` | Administration page (`/admin` redirects here). |
+| `GET /admin/api/session` | `{ user, csrfToken, writable, readOnlyReason? }`. |
+| `GET /admin/api/agents` | `{ agents: [{ identity }] }`; never tokens or hashes. |
+| `POST /admin/api/agents` | Body `{ "identity": "web-01" }`. 201 with `{ identity, token }`; 409 if it exists. |
+| `POST /admin/api/agents/<IDENTITY>/rotate` | 200 with `{ identity, token }`; 404 if unknown. |
+| `DELETE /admin/api/agents/<IDENTITY>` | 200 with `{ identity, revoked: true }`; 404 if unknown. |
+
+`POST` and `DELETE` require `Content-Type: application/json` (415 otherwise) and the `X-CSRF-Token` header from the session route; a missing or wrong token, or a browser cross-site request, receives 403. The token changes when the dashboard restarts. A response may include `warning` when a change is active but its durability could not be confirmed. Other errors: 400 invalid identity or body, 409 capacity reached or registry edited outside the dashboard, 500 save failed with nothing changed, 503 registry is read-only.
+
+```sh
+# curl prompts for the password, keeping it out of the process list.
+curl --user <ADMIN_USER> https://<DASHBOARD_HOST>/admin/api/session
+```
+
+The dashboard loads `AGENT_CREDENTIALS_FILE` at startup and replaces it atomically on administrative changes. It must be an owner-only JSON file containing an array such as `[ { "identity": "web-01", "tokenHash": "<64 lowercase SHA-256 hex characters>" } ]`. The file is limited to 256 KiB and 1000 entries; property names must be canonical and unique. Raw tokens are never stored. The credential is a base64url token of at least 32 characters; the server hashes it with SHA-256 and compares fixed-size digests using constant-time comparison. Duplicate identities, duplicate token hashes, duplicate/ambiguous entry fields, invalid hashes, invalid JSON, loose file permissions and unreadable files fail startup. The file owner must be the dashboard service account and its mode must not grant group or other permissions. An empty array is valid and disables agent reporting. Administrative changes apply immediately, including to a report already being received; restart the dashboard to apply manual edits.
 
 ## Routes
 

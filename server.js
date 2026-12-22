@@ -14,6 +14,8 @@ const { execFile } = require('child_process');
 const { promisify } = require('util');
 const execFileP = promisify(execFile);
 const { normalizeMemory, normalizeDisk, normalizeSwap, isPersistentFilesystem } = require('./metrics');
+const { loadRegistry } = require('./registry');
+const { createAdminRouter } = require('./admin-router');
 
 // Load env from config file if not set (so you don't need to put secrets in systemd).
 // Check: ./config/env, ./config/snmp.env, /etc/cloudtop-monitor/env
@@ -86,66 +88,7 @@ function loadAgentCredentials() {
   const file = process.env.AGENT_CREDENTIALS_FILE;
   if (file === undefined) throw new Error('Set AGENT_CREDENTIALS_FILE to a protected registry file; use an empty JSON array to disable agent reporting');
   if (!file.trim()) throw new Error('AGENT_CREDENTIALS_FILE must name a protected JSON registry file');
-  let stat;
-  let contents;
-  try {
-    stat = fs.statSync(file);
-    if (!stat.isFile() || (stat.mode & 0o077) !== 0) throw new Error('registry file must be a regular file with owner-only permissions');
-    if (stat.size > 256 * 1024) throw new Error('registry file exceeds 256 KiB');
-    contents = fs.readFileSync(file, 'utf8');
-  } catch (err) {
-    throw new Error(`Cannot load agent credential registry: ${err.message}`);
-  }
-  let records;
-  try { records = JSON.parse(contents); } catch (_) { throw new Error('Agent credential registry must contain valid JSON'); }
-  if (!Array.isArray(records) || records.length > 1000) throw new Error('Agent credential registry must be an array with at most 1000 entries');
-  assertCanonicalUniqueJsonKeys(contents);
-  const byIdentity = new Map();
-  const hashes = new Set();
-  for (const record of records) {
-    if (!record || typeof record !== 'object' || Array.isArray(record) ||
-        Object.keys(record).sort().join(',') !== 'identity,tokenHash' ||
-        typeof record.identity !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(record.identity) ||
-        typeof record.tokenHash !== 'string' || !/^[a-f0-9]{64}$/.test(record.tokenHash)) {
-      throw new Error('Each agent registry entry must contain only a valid identity and 64-character lowercase tokenHash');
-    }
-    if (byIdentity.has(record.identity) || hashes.has(record.tokenHash)) {
-      throw new Error('Agent credential registry contains duplicate identities or token hashes');
-    }
-    byIdentity.set(record.identity, Buffer.from(record.tokenHash, 'hex'));
-    hashes.add(record.tokenHash);
-  }
-  return byIdentity;
-}
-
-function assertCanonicalUniqueJsonKeys(text) {
-  const keysByObject = [];
-  for (let i = 0; i < text.length;) {
-    if (text[i] === '"') {
-      const start = i;
-      i += 1;
-      while (i < text.length) {
-        if (text[i] === '\\') { i += 2; continue; }
-        if (text[i] === '"') break;
-        i += 1;
-      }
-      const raw = text.slice(start, i + 1);
-      i += 1;
-      let after = i;
-      while (/\s/.test(text[after] || '')) after += 1;
-      if (text[after] === ':') {
-        const key = JSON.parse(raw);
-        if (raw !== JSON.stringify(key)) throw new Error('Agent registry property names must not use JSON escapes');
-        const current = keysByObject[keysByObject.length - 1];
-        if (!current || current.has(key)) throw new Error('Agent credential registry contains duplicate or ambiguous fields');
-        current.add(key);
-      }
-      continue;
-    }
-    if (text[i] === '{') keysByObject.push(new Set());
-    else if (text[i] === '}') keysByObject.pop();
-    i += 1;
-  }
+  return loadRegistry(file);
 }
 
 const agentCredentials = loadAgentCredentials();
@@ -155,15 +98,22 @@ function agentAuth(req, res, next) {
     ? req.headers.authorization.match(/^Bearer ([A-Za-z0-9._~-]{32,256})$/)
     : null;
   if (!match) return res.status(401).json({ error: 'Agent bearer credential required' });
-  const suppliedHash = crypto.createHash('sha256').update(match[1], 'utf8').digest();
-  let identity = null;
-  for (const [allowedIdentity, expectedHash] of agentCredentials) {
-    if (crypto.timingSafeEqual(suppliedHash, expectedHash)) identity = allowedIdentity;
-  }
-  if (!identity) return res.status(401).json({ error: 'Invalid agent credential' });
-  req.agentIdentity = identity;
+  const agent = agentCredentials.authenticate(match[1]);
+  if (!agent) return res.status(401).json({ error: 'Invalid agent credential' });
+  req.agentIdentity = agent.identity;
+  req.agentTokenHash = agent.tokenHash;
   next();
 }
+
+// In-memory store: server name -> { lastSeen (ms), stats }
+const serverStats = new Map();
+
+// Administration has its own credentials and is handled before dashboard authentication.
+app.use('/admin', createAdminRouter({
+  env: process.env,
+  registry: agentCredentials,
+  onRevoke: (identity) => serverStats.delete(identity),
+}));
 
 app.use((req, res, next) => {
   const isReportRoute = req.path.toLowerCase().replace(/\/+$/, '') === '/api/report';
@@ -173,8 +123,6 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '256kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// In-memory store: server name -> { lastSeen (ms), stats }
-const serverStats = new Map();
 const STALE_MS = 10 * 60 * 1000; // consider stale after 10 min
 const MAX_REPORT_IDENTITIES = boundedPositiveInt('MAX_REPORT_IDENTITIES', process.env.MAX_REPORT_IDENTITIES, 1000, 1, 10000);
 const REPORT_EXPIRY_MS = boundedPositiveInt('REPORT_EXPIRY_MS', process.env.REPORT_EXPIRY_MS, 24 * 60 * 60 * 1000, STALE_MS, 30 * 24 * 60 * 60 * 1000);
@@ -258,6 +206,10 @@ app.post('/api/report', (req, res) => {
   }
   if (report.name !== req.agentIdentity) {
     return res.status(403).json({ error: 'Agent credential is not authorized for this reporting identity' });
+  }
+  // The credential may have been rotated or revoked while the request body was still arriving.
+  if (!agentCredentials.isCurrent(req.agentIdentity, req.agentTokenHash)) {
+    return res.status(401).json({ error: 'Invalid agent credential' });
   }
   expireReports();
   if (!serverStats.has(report.name) && serverStats.size >= MAX_REPORT_IDENTITIES) {

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090b10">
+  <title>Cloudtop · Administration</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090b10'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%2322d3ee' stroke-width='2.4'/%3E%3Ccircle cx='16' cy='16' r='2.4' fill='%234ade80'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="admin.css">
+  <script src="admin.js" defer></script>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <h1>Cloudtop administration</h1>
+      <p>Agent reporting credentials<span id="who"></span></p>
+    </header>
+
+    <div id="message" class="notice" role="status" hidden></div>
+    <div id="readOnly" class="notice warn" role="status" hidden></div>
+
+    <section id="tokenPanel" class="panel token-panel" hidden aria-labelledby="tokenTitle">
+      <h2 id="tokenTitle">New token</h2>
+      <p class="warning">Copy this token now. It cannot be retrieved later; if it is lost, rotate the agent again.</p>
+      <p id="tokenFor"></p>
+      <code id="token"></code>
+      <div class="actions">
+        <button type="button" id="copyToken">Copy token</button>
+        <button type="button" id="dismissToken">I have saved it</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Register an agent</h2>
+      <form id="createForm">
+        <label for="identity">Identity (must equal the agent's SERVER_NAME)</label>
+        <div class="row">
+          <input id="identity" name="identity" required maxlength="128" pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" autocomplete="off" spellcheck="false">
+          <button type="submit" id="createButton" disabled>Register</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h2>Registered agents <span id="count"></span></h2>
+      <ul id="agents"></ul>
+      <p id="empty" class="muted" hidden>No agents are registered.</p>
+    </section>
+  </main>
+
+  <dialog id="confirmDialog" aria-labelledby="confirmTitle">
+    <h2 id="confirmTitle"></h2>
+    <p id="confirmText"></p>
+    <div class="actions">
+      <button type="button" id="confirmCancel">Cancel</button>
+      <button type="button" id="confirmOk" class="danger"></button>
+    </div>
+  </dialog>
+</body>
+</html>
