@@ -13,7 +13,7 @@ const si = require('systeminformation');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const execFileP = promisify(execFile);
-const { normalizeMemory } = require('./metrics');
+const { normalizeMemory, normalizeDisk, normalizeSwap, isPersistentFilesystem } = require('./metrics');
 
 // Load env from config file if not set (so you don't need to put secrets in systemd).
 // Check: ./config/env, ./config/snmp.env, /etc/cloudtop-monitor/env
@@ -237,7 +237,10 @@ function normalizeReport(body) {
     network: pick(body.network, ['rx_sec', 'tx_sec', 'rx_bytes', 'tx_bytes']),
     timestamp: body.timestamp || new Date().toISOString(),
   };
-  if (Array.isArray(body.disk.mounts)) report.disk.mounts = body.disk.mounts.map((mount) => pick(mount, ['fs', 'mount', 'size', 'used', 'usePercent']));
+  const swap = normalizeSwap(body.memory.swapTotal, body.memory.swapUsed, body.memory.swapFree);
+  for (const key of ['swapTotal', 'swapUsed', 'swapFree']) delete report.memory[key];
+  if (swap) Object.assign(report.memory, { swapTotal: swap.total, swapUsed: swap.used, swapFree: swap.available });
+  if (Array.isArray(body.disk.mounts)) report.disk.mounts = normalizeDisk(body.disk.mounts).mounts;
   return report;
 }
 
@@ -306,12 +309,11 @@ async function getLocalStats() {
     si.disksIO().catch(() => ({ rIO_sec: 0, wIO_sec: 0 })),
   ]);
   const [load1, load5, load15] = os.loadavg();
-  const totalDisk = fsSize.reduce((acc, fs) => acc + fs.size, 0);
-  const usedDisk = fsSize.reduce((acc, fs) => acc + fs.used, 0);
-  const diskUsagePercent = totalDisk > 0 ? (usedDisk / totalDisk) * 100 : 0;
+  const disk = normalizeDisk(fsSize.filter((f) => isPersistentFilesystem(f.type)).map((f) => ({ fs: f.fs, mount: f.mount, size: f.size, used: f.used })));
   const net = networkStats[0] || {};
   const diskIo = Array.isArray(diskIO) ? diskIO[0] : diskIO;
   const memory = normalizeMemory(mem);
+  const swap = normalizeSwap(mem.swaptotal, mem.swapused, mem.swapfree);
   return {
     cpu: {
       cores: cpu.cores,
@@ -324,16 +326,10 @@ async function getLocalStats() {
     },
     memory: {
       ...memory,
-      swapTotal: mem.swaptotal,
-      swapUsed: mem.swapused,
-      swapFree: mem.swapfree,
+      ...(swap ? { swapTotal: swap.total, swapUsed: swap.used, swapFree: swap.available } : {}),
     },
     disk: {
-      total: totalDisk,
-      used: usedDisk,
-      free: totalDisk - usedDisk,
-      usedPercent: Math.round(diskUsagePercent * 100) / 100,
-      mounts: fsSize.map((f) => ({ fs: f.fs, mount: f.mount, size: f.size, used: f.used, usePercent: f.use })),
+      ...disk,
       readSec: (diskIo && diskIo.rIO_sec) || 0,
       writeSec: (diskIo && diskIo.wIO_sec) || 0,
     },

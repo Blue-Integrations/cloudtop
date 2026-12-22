@@ -187,4 +187,4 @@ Cloudtop is licensed under the BSD 3-Clause License. See [LICENSE](LICENSE) for 
 
 See [API reference](docs/api.md) for routes and response behavior.
 
-See [metric definitions](docs/metrics.md) for memory, CPU, disk and network semantics and unit comparisons.
+See [metric definitions](docs/metrics.md) for memory, CPU, per-filesystem and aggregate disk, swap, and network semantics and unit comparisons. Host cards show per-filesystem used/total capacity with utilization warnings, and swap used/total when enabled.

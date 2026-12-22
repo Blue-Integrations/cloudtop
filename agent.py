@@ -23,7 +23,7 @@ import time
 from datetime import datetime, timezone
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
-from python_metrics import normalize_memory
+from python_metrics import normalize_memory, normalize_swap, normalize_filesystems
 
 try:
     import psutil
@@ -75,6 +75,7 @@ if not SERVER_NAME:
     SERVER_NAME = os.uname().nodename
 INTERVAL_SEC = int(os.environ.get("INTERVAL_SEC", "0") or "0")
 DASHBOARD_AGENT_TOKEN = os.environ.get("DASHBOARD_AGENT_TOKEN", "")
+PSEUDO_FILESYSTEMS = {"tmpfs", "devtmpfs", "proc", "sysfs", "efivarfs", "cgroup", "cgroup2", "debugfs", "tracefs", "securityfs", "pstore", "configfs"}
 
 
 def get_stats():
@@ -85,26 +86,20 @@ def get_stats():
     mem = psutil.virtual_memory()
     memory = normalize_memory(mem.total, mem.free, mem.available)
     swap = psutil.swap_memory()
+    normalized_swap = normalize_swap(swap.total, swap.used, swap.free)
 
     # Disk (aggregate all mounted partitions)
-    total_disk = 0
-    used_disk = 0
-    mounts = []
+    filesystem_rows = []
     for part in psutil.disk_partitions(all=False):
+        if (part.fstype or "").lower() in PSEUDO_FILESYSTEMS:
+            continue
         try:
             usage = psutil.disk_usage(part.mountpoint)
-            total_disk += usage.total
-            used_disk += usage.used
-            mounts.append({
-                "fs": part.fstype or "",
-                "mount": part.mountpoint,
-                "size": usage.total,
-                "used": usage.used,
-                "usePercent": round(usage.percent, 2),
-            })
+            filesystem_rows.append({"device": part.device, "mountpoint": part.mountpoint, "fs": part.fstype,
+                                    "size": usage.total, "used": usage.used})
         except (PermissionError, OSError):
             continue
-    disk_used_pct = (used_disk / total_disk * 100) if total_disk else 0
+    disk = normalize_filesystems(filesystem_rows)
 
     # Load average (FreeBSD and Linux)
     try:
@@ -149,16 +144,10 @@ def get_stats():
         },
         "memory": {
             **memory,
-            "swapTotal": swap.total,
-            "swapUsed": swap.used,
-            "swapFree": swap.free,
+            **({"swapTotal": normalized_swap["total"], "swapUsed": normalized_swap["used"], "swapFree": normalized_swap["available"]} if normalized_swap else {}),
         },
         "disk": {
-            "total": total_disk,
-            "used": used_disk,
-            "free": total_disk - used_disk,
-            "usedPercent": round(disk_used_pct, 2),
-            "mounts": mounts,
+            **disk,
             "readSec": 0,
             "writeSec": 0,
         },
