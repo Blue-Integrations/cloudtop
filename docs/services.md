@@ -26,7 +26,9 @@ DASHBOARD_AGENT_TOKEN=<TOKEN_FOR_web-01>
 INTERVAL_SEC=60
 ```
 
-Use the identity assigned to this token in the dashboard registry. Keep the file owner-readable only (for example `chmod 600 /etc/cloudtop-agent/credentials`). Service changes take effect after restarting that agent. Registry changes take effect after restarting the dashboard.
+Use the identity assigned to this token in the dashboard registry. Keep the file owner-readable only (for example `chmod 600 /etc/cloudtop-agent/credentials`). Service changes take effect after restarting that agent. Manual registry edits take effect after restarting the dashboard.
+
+To manage keys in the browser instead, add `MONITOR_ADMIN_USER` and `MONITOR_ADMIN_PASS` to `/etc/cloudtop-monitor/env` and restart the dashboard. The registry's directory must be writable by the service account and not by group or others. See [Agent key administration](admin.md).
 
 Enable only the services needed on this host:
 

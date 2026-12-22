@@ -56,7 +56,7 @@ CLOUDTOP_IMAGE=ghcr.io/blue-integrations/cloudtop:1.2.3
 CLOUDTOP_PULL_POLICY=always
 ```
 
-Keep the existing protected `deploy/config/env` and `deploy/config/agents.json` files in place. Both must be owned by UID/GID 10001:10001 and mode 0600 so the container user can read them. Pull and start the selected image:
+Keep the existing protected `deploy/config/env` and `deploy/config/agents.json` files in place. If agent key administration is enabled, the live registry is `deploy/data/agents.json`; keep `compose.admin.yaml` active and see [agent key administration](admin.md#rollback). Both must be owned by UID/GID 10001:10001 and mode 0600 so the container user can read them. Pull and start the selected image:
 
 ```sh
 docker compose pull

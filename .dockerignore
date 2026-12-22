@@ -5,6 +5,10 @@
 !package-lock.json
 !server.js
 !metrics.js
+!registry.js
+!admin-router.js
+!admin/
+!admin/**
 !public/
 !public/**
 !deploy/

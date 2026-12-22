@@ -2,6 +2,10 @@
 
 Cloudtop is a lightweight monitoring dashboard for small fleets. A central Node.js service serves a browser dashboard, collects reports from host agents, and can poll network devices over SNMP. It is intended for trusted, small deployments where operators can provide HTTPS and network access around the service.
 
+**Deployment security:** Cloudtop is intended for private, trusted infrastructure networks. Do not expose the dashboard, administrative interface or agent reporting API directly to the public internet. Use private networking, a VPN or an access-controlled reverse proxy. Require HTTPS for remote access and restrict access to authorized users and reporting agents.
+
+Cloudtop provides basic dashboard authentication, separate administrative credentials and individual agent reporting tokens. These are not a substitute for network-level access controls.
+
 ## Features and architecture
 
 - The dashboard process collects local host metrics and serves the static dashboard and JSON API.
@@ -70,7 +74,7 @@ docker compose up -d
 
 Replace `1.2.3` with an actually published version. See [docs/releasing.md](docs/releasing.md) for release commands, tags, verification and rollback.
 
-Compose mounts the env file read-only at the server-supported `/etc/cloudtop-monitor/env` path. The registry is mounted read-only at `/run/cloudtop/agents.json`; leave it as `[]` for dashboard-only mode. The registry must be a regular file with no group or other permissions. For remote agents, provision separate identities and SHA-256 token hashes using the existing agent provisioning instructions; each agent token is bound to exactly one report identity.
+Compose mounts the env file read-only at the server-supported `/etc/cloudtop-monitor/env` path. The registry is mounted read-only at `/run/cloudtop/agents.json`; leave it as `[]` for dashboard-only mode. To manage agent keys from the browser, see [Agent key administration](docs/admin.md). The registry must be a regular file with no group or other permissions. For remote agents, provision separate identities and SHA-256 token hashes using the existing agent provisioning instructions; each agent token is bound to exactly one report identity.
 
 The default Compose port binds only to `127.0.0.1:3000`; expose it through a local or trusted reverse proxy configured for HTTPS. Do not publish the dashboard directly to the public internet over HTTP. SNMP is optional: add `SNMP_TARGETS=...` to the mounted env file and ensure the container network can reach intended devices. Communities must be read-only and SNMPv2c sends them unencrypted.
 
@@ -90,13 +94,21 @@ Dashboard variables:
 | `MONITOR_USER` | Required* | unset | Username for dashboard Basic authentication. |
 | `MONITOR_PASS` | Required* | unset | Password for dashboard Basic authentication. |
 | `AGENT_CREDENTIALS_FILE` | Yes | unset | Owner-only JSON registry, max 256 KiB/1000 entries, of per-agent identity and SHA-256 token hashes; `[]` disables reports. |
-| `ALLOW_UNAUTHENTICATED` | No | `false` | Must be exactly `true` to permit unauthenticated dashboard access; agent reports still require Bearer credentials. |
+| `ALLOW_UNAUTHENTICATED` | No | `false` | Must be exactly `true` to permit unauthenticated dashboard access; agent reports still require Bearer credentials. Never affects `/admin`. |
+| `MONITOR_ADMIN_USER` | No** | unset | Administrator username for [agent key administration](docs/admin.md). |
+| `MONITOR_ADMIN_PASS` | No** | unset | Administrator password, at least 16 characters. |
 | `MAX_REPORT_IDENTITIES` | No | `1000` | Maximum distinct in-memory reporting names; accepted range is 1–10000. |
 | `REPORT_EXPIRY_MS` | No | `86400000` | Remove identities after 24 hours without a report; accepted range is 10 minutes–30 days so stale status remains visible. |
 | `LOCAL_SERVER_NAME` | No | unset | Adds this dashboard host to the reported server list. |
 | `SNMP_TARGETS` | No | empty | Comma-separated SNMP target definitions; see [SNMP monitoring](docs/snmp.md). |
 
-`MONITOR_USER` and `MONITOR_PASS` are required together unless `ALLOW_UNAUTHENTICATED=true` is explicitly set. `AGENT_CREDENTIALS_FILE` is always required, including for dashboard-only installations (use an empty JSON array to explicitly disable agent reporting). Invalid, ambiguous or group/world-readable registry files prevent startup.
+`MONITOR_USER` and `MONITOR_PASS` are required together unless `ALLOW_UNAUTHENTICATED=true` is explicitly set. `AGENT_CREDENTIALS_FILE` is always required, including for dashboard-only installations (use an empty JSON array to explicitly disable agent reporting). Invalid, ambiguous or group/world-readable registry files, or files not owned by the dashboard account, prevent startup.
+
+** Set both administrator variables or neither. Both must differ from the dashboard values, and the username cannot contain a colon.
+
+## Agent key administration
+
+Optionally, an administrator with separate credentials can list, register, rotate and revoke agent keys at `/admin/` without restarting the dashboard. It is disabled unless `MONITOR_ADMIN_USER` and `MONITOR_ADMIN_PASS` are set. See [docs/admin.md](docs/admin.md) for setup, operations, migration, persistence, backup and rollback. Container installations must follow its migration steps before using `compose.admin.yaml`.
 
 ## Host agents
 
@@ -156,7 +168,7 @@ chmod 600 /etc/cloudtop-monitor/agents.json
 
 Set `AGENT_CREDENTIALS_FILE=/etc/cloudtop-monitor/agents.json` in the dashboard's protected environment. On each agent host, set its own `SERVER_NAME`, `DASHBOARD_URL` and corresponding `DASHBOARD_AGENT_TOKEN` in a protected service environment file. The identity must exactly match the registry entry. Do not put raw tokens in the registry or source control.
 
-To rotate `web-01`, generate a new random token, replace only its `tokenHash`, update only that agent's `DASHBOARD_AGENT_TOKEN`, then restart the dashboard and that agent. The old token stops working when the dashboard reloads the registry. To revoke the agent, remove its registry entry and restart the dashboard. Registry changes take effect only after a dashboard restart.
+To rotate `web-01`, generate a new random token, replace only its `tokenHash`, update only that agent's `DASHBOARD_AGENT_TOKEN`, then restart the dashboard and that agent. The old token stops working when the dashboard reloads the registry. To revoke the agent, remove its registry entry and restart the dashboard. Manual registry edits take effect only after a dashboard restart; [agent key administration](docs/admin.md) applies changes immediately.
 
 ## Services and production deployment
 
@@ -164,7 +176,7 @@ See [Linux systemd and FreeBSD rc.d installation](docs/services.md) for platform
 
 ## Authentication and security
 
-Dashboard Basic auth protects dashboard, health, API and SNMP routes. `POST /api/report` instead requires a registered per-agent Bearer token and enforces its bound identity. Dashboard credentials cannot submit reports, and agent tokens cannot read dashboard data. `ALLOW_UNAUTHENTICATED=true` opens dashboard routes only; report ingestion remains authenticated. Existing shared-credential deployments must provision the registry and one token per agent, then coordinate the dashboard and agent upgrade. During cutover, unconverted agents receive HTTP 401; there is no Basic-auth reporting fallback. Basic auth does not encrypt traffic: remote use requires HTTPS at a reverse proxy and trusted proxy-to-app networking. See the [security review](docs/security-review.md) for remaining limitations.
+Dashboard Basic auth protects dashboard, health, API and SNMP routes. The optional `/admin` routes use separate administrator credentials. `POST /api/report` instead requires a registered per-agent Bearer token and enforces its bound identity. Dashboard credentials cannot submit reports, and agent tokens cannot read dashboard data. `ALLOW_UNAUTHENTICATED=true` opens dashboard routes only; report ingestion remains authenticated. Existing shared-credential deployments must provision the registry and one token per agent, then coordinate the dashboard and agent upgrade. During cutover, unconverted agents receive HTTP 401; there is no Basic-auth reporting fallback. Basic auth does not encrypt traffic: remote use requires HTTPS at a reverse proxy and trusted proxy-to-app networking. See the [security review](docs/security-review.md) for remaining limitations.
 
 ## SNMP monitoring
 
