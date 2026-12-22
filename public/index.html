@@ -214,6 +214,7 @@
       gap: 0.65rem;
       min-width: 0;
     }
+    .host > div { min-width: 0; }
     .dot {
       width: 9px;
       height: 9px;
@@ -352,6 +353,8 @@
       font-size: 0.68rem;
     }
     .stat-chip.network .v > span { white-space: nowrap; }
+    .stat-chip.swap .v { white-space: normal; overflow: visible; }
+    .stat-chip.swap .v > span { white-space: nowrap; }
     .filesystem-list { display: grid; gap: 0.45rem; }
     .filesystem-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 0.6rem; padding: 0.45rem 0.6rem; border: 1px solid var(--border); border-radius: 9px; min-width: 0; }
     .filesystem-row.warn { border-color: rgba(251,191,36,.5); }
@@ -453,6 +456,7 @@
       .kpis { grid-template-columns: repeat(2, 1fr); }
       .grid, .snmp-grid { grid-template-columns: 1fr; }
     }
+    /* Known limitation (nonblocking): host cards overflow horizontally at 320px. */
     @media (max-width: 520px) {
       .wrap { padding: 1rem 0.85rem 1.8rem; }
       .gauges { height: auto; }
@@ -680,7 +684,7 @@
               <div class="host">
                 <span class="dot ${dot}"></span>
                 <div>
-                  <div class="host-name">${escapeHtml(names.head)}<span class="host-rest">${escapeHtml(names.rest)}</span></div>
+                  <div class="host-name" title="${escapeHtml(s.name)}">${escapeHtml(names.head)}<span class="host-rest">${escapeHtml(names.rest)}</span></div>
                   <div class="host-sub">${escapeHtml(sub)}</div>
                 </div>
               </div>
@@ -711,15 +715,15 @@
                 <div class="k">Disk</div>
                 <div class="v">${fmt.bytes(disk.used)} / ${fmt.bytes(disk.total)}</div>
               </div>
-              <div class="stat-chip">
+              <div class="stat-chip swap">
                 <div class="k">Swap</div>
-                <div class="v">${escapeHtml(fmt.swap(mem))}</div>
+                <div class="v">${escapeHtml(fmt.swap(mem)).split(/ (?=\/ |\()/).map((part) => `<span>${part}</span>`).join(' ')}</div>
               </div>
             </div>
             ${mounts.length ? `<div class="filesystem-list">${mounts.map((m) => {
-              const pct = Math.min(100, Math.max(0, m.used / m.size * 100));
+              const pct = Math.round(Math.min(100, Math.max(0, m.used / m.size * 100)) * 100) / 100;
               const level = pct >= 90 ? 'danger' : pct >= 75 ? 'warn' : '';
-              return `<div class="filesystem-row ${level}" title="${escapeHtml(m.mount)} · ${fmt.bytes(m.used)} used of ${fmt.bytes(m.size)}"><span class="filesystem-mount">${escapeHtml(m.mount)}</span><span class="filesystem-value">${pct.toFixed(1)}%</span><span class="filesystem-value">${fmt.bytes(m.used)} / ${fmt.bytes(m.size)}</span></div>`;
+              return `<div class="filesystem-row ${level}" title="${escapeHtml(m.mount)} · ${fmt.bytes(m.used)} used of ${fmt.bytes(m.size)}"><span class="filesystem-mount">${escapeHtml(m.mount)}</span><span class="filesystem-value">${pct.toFixed(2)}%</span><span class="filesystem-value">${fmt.bytes(m.used)} / ${fmt.bytes(m.size)}</span></div>`;
             }).join('')}</div>` : ''}
           </article>
         `;
